@@ -1,11 +1,249 @@
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "node:http";
+import { createPublicClient, http, formatEther, parseEther, type Address } from "viem";
+import { bsc } from "viem/chains";
+
+const SAFE_ABI = [
+  {
+    inputs: [],
+    name: "getOwners",
+    outputs: [{ internalType: "address[]", name: "", type: "address[]" }],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    inputs: [],
+    name: "getThreshold",
+    outputs: [{ internalType: "uint256", name: "", type: "uint256" }],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    inputs: [],
+    name: "nonce",
+    outputs: [{ internalType: "uint256", name: "", type: "uint256" }],
+    stateMutability: "view",
+    type: "function",
+  },
+] as const;
+
+const ERC20_ABI = [
+  {
+    inputs: [{ name: "account", type: "address" }],
+    name: "balanceOf",
+    outputs: [{ name: "", type: "uint256" }],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    inputs: [],
+    name: "symbol",
+    outputs: [{ name: "", type: "string" }],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    inputs: [],
+    name: "decimals",
+    outputs: [{ name: "", type: "uint8" }],
+    stateMutability: "view",
+    type: "function",
+  },
+] as const;
+
+const DEFAULT_SAFE = "0x31e148CC048cab695cE180f7d503F65C52A02E13";
+
+const POPULAR_BEP20: { address: Address; symbol: string; decimals: number }[] = [
+  { address: "0x55d398326f99059fF775485246999027B3197955", symbol: "USDT", decimals: 18 },
+  { address: "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d", symbol: "USDC", decimals: 18 },
+  { address: "0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56", symbol: "BUSD", decimals: 18 },
+  { address: "0x2170Ed0880ac9A755fd29B2688956BD959F933F8", symbol: "ETH", decimals: 18 },
+  { address: "0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c", symbol: "BTCB", decimals: 18 },
+];
+
+function getClient(rpcUrl?: string) {
+  const url = rpcUrl || process.env.RPC_URL || "https://bsc-dataseed1.binance.org";
+  return createPublicClient({
+    chain: bsc,
+    transport: http(url),
+  });
+}
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  app.get("/api/safe/info", async (req: Request, res: Response) => {
+    try {
+      const safeAddress = (req.query.address as string) || DEFAULT_SAFE;
+      const client = getClient();
+
+      const [owners, threshold, balance, nonce] = await Promise.all([
+        client.readContract({
+          address: safeAddress as Address,
+          abi: SAFE_ABI,
+          functionName: "getOwners",
+        }),
+        client.readContract({
+          address: safeAddress as Address,
+          abi: SAFE_ABI,
+          functionName: "getThreshold",
+        }),
+        client.getBalance({ address: safeAddress as Address }),
+        client.readContract({
+          address: safeAddress as Address,
+          abi: SAFE_ABI,
+          functionName: "nonce",
+        }),
+      ]);
+
+      res.json({
+        address: safeAddress,
+        owners: owners as string[],
+        threshold: Number(threshold),
+        balance: formatEther(balance),
+        balanceWei: balance.toString(),
+        nonce: Number(nonce),
+        chain: "BNB Smart Chain",
+        chainId: 56,
+      });
+    } catch (error: any) {
+      console.error("Safe info error:", error.message);
+      res.status(500).json({ error: error.message || "Failed to fetch Safe info" });
+    }
+  });
+
+  app.get("/api/safe/tokens", async (req: Request, res: Response) => {
+    try {
+      const safeAddress = (req.query.address as string) || DEFAULT_SAFE;
+      const client = getClient();
+
+      const tokenBalances = await Promise.all(
+        POPULAR_BEP20.map(async (token) => {
+          try {
+            const balance = await client.readContract({
+              address: token.address,
+              abi: ERC20_ABI,
+              functionName: "balanceOf",
+              args: [safeAddress as Address],
+            });
+            const formatted = Number(balance) / Math.pow(10, token.decimals);
+            return {
+              ...token,
+              balance: formatted.toString(),
+              balanceRaw: balance.toString(),
+              hasBalance: Number(balance) > 0,
+            };
+          } catch {
+            return { ...token, balance: "0", balanceRaw: "0", hasBalance: false };
+          }
+        })
+      );
+
+      res.json({
+        address: safeAddress,
+        tokens: tokenBalances.filter((t) => t.hasBalance),
+        allTokens: tokenBalances,
+      });
+    } catch (error: any) {
+      console.error("Token balance error:", error.message);
+      res.status(500).json({ error: error.message || "Failed to fetch token balances" });
+    }
+  });
+
+  app.post("/api/safe/verify", async (req: Request, res: Response) => {
+    try {
+      const { oldAddress, newAddress } = req.body;
+      if (!oldAddress || !newAddress) {
+        return res.status(400).json({ error: "Both oldAddress and newAddress are required" });
+      }
+
+      const client = getClient();
+
+      const [oldOwners, oldThreshold, oldBalance, newOwners, newThreshold, newBalance] =
+        await Promise.all([
+          client.readContract({ address: oldAddress as Address, abi: SAFE_ABI, functionName: "getOwners" }),
+          client.readContract({ address: oldAddress as Address, abi: SAFE_ABI, functionName: "getThreshold" }),
+          client.getBalance({ address: oldAddress as Address }),
+          client.readContract({ address: newAddress as Address, abi: SAFE_ABI, functionName: "getOwners" }),
+          client.readContract({ address: newAddress as Address, abi: SAFE_ABI, functionName: "getThreshold" }),
+          client.getBalance({ address: newAddress as Address }),
+        ]);
+
+      const oldOwnerSet = new Set((oldOwners as string[]).map((o) => o.toLowerCase()));
+      const newOwnerSet = new Set((newOwners as string[]).map((o) => o.toLowerCase()));
+      const ownersMatch =
+        oldOwnerSet.size === newOwnerSet.size &&
+        [...oldOwnerSet].every((o) => newOwnerSet.has(o));
+
+      const thresholdMatch = Number(oldThreshold) === Number(newThreshold);
+
+      res.json({
+        oldSafe: {
+          address: oldAddress,
+          owners: oldOwners,
+          threshold: Number(oldThreshold),
+          balance: formatEther(oldBalance),
+        },
+        newSafe: {
+          address: newAddress,
+          owners: newOwners,
+          threshold: Number(newThreshold),
+          balance: formatEther(newBalance),
+        },
+        verification: {
+          ownersMatch,
+          thresholdMatch,
+          configMatch: ownersMatch && thresholdMatch,
+        },
+      });
+    } catch (error: any) {
+      console.error("Verify error:", error.message);
+      res.status(500).json({ error: error.message || "Verification failed" });
+    }
+  });
+
+  app.get("/api/safe/history", async (_req: Request, res: Response) => {
+    res.json({
+      migrations: [
+        {
+          id: "mig_001",
+          oldSafe: DEFAULT_SAFE,
+          newSafe: "0x0000000000000000000000000000000000000000",
+          status: "pending",
+          timestamp: new Date().toISOString(),
+          steps: [
+            { name: "Clone Owners", status: "completed" },
+            { name: "Deploy Safe", status: "pending" },
+            { name: "Transfer Funds", status: "pending" },
+            { name: "Verify", status: "pending" },
+          ],
+        },
+      ],
+    });
+  });
+
+  app.get("/api/chain/status", async (_req: Request, res: Response) => {
+    try {
+      const client = getClient();
+      const blockNumber = await client.getBlockNumber();
+      const gasPrice = await client.getGasPrice();
+
+      res.json({
+        chain: "BNB Smart Chain",
+        chainId: 56,
+        blockNumber: Number(blockNumber),
+        gasPrice: formatEther(gasPrice),
+        gasPriceGwei: (Number(gasPrice) / 1e9).toFixed(2),
+        rpcConnected: true,
+      });
+    } catch (error: any) {
+      res.json({
+        chain: "BNB Smart Chain",
+        chainId: 56,
+        rpcConnected: false,
+        error: error.message,
+      });
+    }
+  });
 
   const httpServer = createServer(app);
-
   return httpServer;
 }
