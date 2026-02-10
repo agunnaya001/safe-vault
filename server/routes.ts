@@ -25,6 +25,13 @@ const SAFE_ABI = [
     stateMutability: "view",
     type: "function",
   },
+  {
+    inputs: [],
+    name: "getModules",
+    outputs: [{ internalType: "address[]", name: "", type: "address[]" }],
+    stateMutability: "view",
+    type: "function",
+  },
 ] as const;
 
 const ERC20_ABI = [
@@ -241,6 +248,181 @@ export async function registerRoutes(app: Express): Promise<Server> {
         rpcConnected: false,
         error: error.message,
       });
+    }
+  });
+
+  app.get("/api/safe/transactions", async (req: Request, res: Response) => {
+    try {
+      const safeAddress = (req.query.address as string) || DEFAULT_SAFE;
+      const url = `https://api.bscscan.com/api?module=account&action=txlist&address=${safeAddress}&startblock=0&endblock=99999999&page=1&offset=20&sort=desc`;
+
+      const response = await fetch(url);
+      const data = await response.json() as any;
+
+      if (data.status !== "1" || !Array.isArray(data.result)) {
+        return res.json({ address: safeAddress, transactions: [], message: data.message || "No transactions found" });
+      }
+
+      const transactions = data.result.map((tx: any) => ({
+        hash: tx.hash,
+        from: tx.from,
+        to: tx.to,
+        value: formatEther(BigInt(tx.value || "0")),
+        timeStamp: tx.timeStamp,
+        isError: tx.isError === "1",
+        gasUsed: tx.gasUsed,
+      }));
+
+      res.json({ address: safeAddress, transactions, count: transactions.length });
+    } catch (error: any) {
+      console.error("Transactions error:", error.message);
+      res.status(500).json({ error: error.message || "Failed to fetch transactions" });
+    }
+  });
+
+  app.get("/api/safe/internal-transactions", async (req: Request, res: Response) => {
+    try {
+      const safeAddress = (req.query.address as string) || DEFAULT_SAFE;
+      const url = `https://api.bscscan.com/api?module=account&action=txlistinternal&address=${safeAddress}&startblock=0&endblock=99999999&page=1&offset=20&sort=desc`;
+
+      const response = await fetch(url);
+      const data = await response.json() as any;
+
+      if (data.status !== "1" || !Array.isArray(data.result)) {
+        return res.json({ address: safeAddress, transactions: [], message: data.message || "No internal transactions found" });
+      }
+
+      const transactions = data.result.map((tx: any) => ({
+        hash: tx.hash,
+        from: tx.from,
+        to: tx.to,
+        value: formatEther(BigInt(tx.value || "0")),
+        timeStamp: tx.timeStamp,
+        isError: tx.isError === "1",
+        gasUsed: tx.gasUsed,
+        type: tx.type,
+        contractAddress: tx.contractAddress,
+      }));
+
+      res.json({ address: safeAddress, transactions, count: transactions.length });
+    } catch (error: any) {
+      console.error("Internal transactions error:", error.message);
+      res.status(500).json({ error: error.message || "Failed to fetch internal transactions" });
+    }
+  });
+
+  app.get("/api/chain/gas-history", async (_req: Request, res: Response) => {
+    try {
+      const client = getClient();
+      const latestBlockNumber = await client.getBlockNumber();
+
+      const blockPromises = [];
+      for (let i = 0; i < 10; i++) {
+        const blockNum = latestBlockNumber - BigInt(i);
+        if (blockNum >= 0n) {
+          blockPromises.push(client.getBlock({ blockNumber: blockNum }));
+        }
+      }
+
+      const blocks = await Promise.all(blockPromises);
+
+      const gasHistory = blocks.map((block) => ({
+        blockNumber: Number(block.number),
+        gasPrice: block.baseFeePerGas
+          ? (Number(block.baseFeePerGas) / 1e9).toFixed(4)
+          : "N/A",
+        timestamp: Number(block.timestamp),
+      }));
+
+      res.json({ chain: "BNB Smart Chain", gasHistory });
+    } catch (error: any) {
+      console.error("Gas history error:", error.message);
+      res.status(500).json({ error: error.message || "Failed to fetch gas history" });
+    }
+  });
+
+  app.get("/api/safe/modules", async (req: Request, res: Response) => {
+    try {
+      const safeAddress = (req.query.address as string) || DEFAULT_SAFE;
+      const client = getClient();
+
+      const modules = await client.readContract({
+        address: safeAddress as Address,
+        abi: SAFE_ABI,
+        functionName: "getModules",
+      });
+
+      const modulesList = modules as string[];
+
+      res.json({
+        address: safeAddress,
+        modules: modulesList,
+        moduleCount: modulesList.length,
+      });
+    } catch (error: any) {
+      console.error("Modules error:", error.message);
+      res.status(500).json({ error: error.message || "Failed to fetch Safe modules" });
+    }
+  });
+
+  app.get("/api/chain/bnb-price", async (_req: Request, res: Response) => {
+    try {
+      const url = "https://api.coingecko.com/api/v3/simple/price?ids=binancecoin&vs_currencies=usd&include_24hr_change=true";
+      const response = await fetch(url);
+      const data = await response.json() as any;
+
+      if (!data.binancecoin) {
+        return res.status(502).json({ error: "Failed to fetch BNB price from CoinGecko" });
+      }
+
+      res.json({
+        price: data.binancecoin.usd,
+        change24h: data.binancecoin.usd_24h_change,
+      });
+    } catch (error: any) {
+      console.error("BNB price error:", error.message);
+      res.status(500).json({ error: error.message || "Failed to fetch BNB price" });
+    }
+  });
+
+  app.get("/api/safe/address-lookup", async (req: Request, res: Response) => {
+    try {
+      const address = req.query.address as string;
+      if (!address) {
+        return res.status(400).json({ error: "address query parameter is required" });
+      }
+
+      const client = getClient();
+
+      try {
+        const [owners, threshold] = await Promise.all([
+          client.readContract({
+            address: address as Address,
+            abi: SAFE_ABI,
+            functionName: "getOwners",
+          }),
+          client.readContract({
+            address: address as Address,
+            abi: SAFE_ABI,
+            functionName: "getThreshold",
+          }),
+        ]);
+
+        res.json({
+          isSafe: true,
+          address,
+          owners: owners as string[],
+          threshold: Number(threshold),
+        });
+      } catch {
+        res.json({
+          isSafe: false,
+          address,
+        });
+      }
+    } catch (error: any) {
+      console.error("Address lookup error:", error.message);
+      res.status(500).json({ error: error.message || "Failed to perform address lookup" });
     }
   });
 
