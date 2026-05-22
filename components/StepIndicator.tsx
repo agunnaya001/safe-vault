@@ -20,12 +20,7 @@ export function StepIndicator({ steps }: StepIndicatorProps) {
           <View style={styles.indicatorColumn}>
             <StepCircle status={step.status} index={index} />
             {index < steps.length - 1 && (
-              <View
-                style={[
-                  styles.line,
-                  step.status === "completed" && styles.lineCompleted,
-                ]}
-              />
+              <View style={[styles.line, step.status === "completed" && styles.lineCompleted]} />
             )}
           </View>
           <View style={styles.stepContent}>
@@ -34,17 +29,15 @@ export function StepIndicator({ steps }: StepIndicatorProps) {
                 styles.stepName,
                 step.status === "completed" && styles.stepNameCompleted,
                 step.status === "active" && styles.stepNameActive,
+                step.status === "error" && styles.stepNameError,
               ]}
             >
               {step.name}
             </Text>
             <Text style={styles.stepStatus}>
-              {step.status === "completed"
-                ? "Done"
-                : step.status === "active"
-                ? "In progress..."
-                : step.status === "error"
-                ? "Failed"
+              {step.status === "completed" ? "Done"
+                : step.status === "active" ? "In progress…"
+                : step.status === "error" ? "Failed"
                 : "Waiting"}
             </Text>
           </View>
@@ -84,76 +77,44 @@ function StepCircle({ status, index }: { status: MigrationStep["status"]; index:
 }
 
 const styles = StyleSheet.create({
-  container: {
-    gap: 0,
-  },
-  stepRow: {
-    flexDirection: "row",
-    gap: 14,
-  },
-  indicatorColumn: {
-    alignItems: "center",
-    width: 32,
-  },
-  circle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  circleCompleted: {
-    backgroundColor: Colors.palette.green,
-  },
+  container: { gap: 0 },
+  stepRow: { flexDirection: "row", gap: 14 },
+  indicatorColumn: { alignItems: "center", width: 32 },
+  circle: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  circleCompleted: { backgroundColor: Colors.palette.green },
   circleActive: {
     backgroundColor: Colors.palette.gold + "20",
     borderWidth: 2,
     borderColor: Colors.palette.gold,
   },
-  circleError: {
-    backgroundColor: Colors.palette.red,
-  },
-  circlePending: {
-    backgroundColor: Colors.palette.gray200,
-  },
+  circleError: { backgroundColor: Colors.palette.red },
+  circlePending: { backgroundColor: Colors.dark.surfaceHigh },
   activeDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 10, height: 10, borderRadius: 5,
     backgroundColor: Colors.palette.gold,
   },
   pendingText: {
     fontFamily: "Inter_600SemiBold",
     fontSize: 13,
-    color: Colors.palette.gray500,
+    color: Colors.dark.textMuted,
   },
   line: {
-    width: 2,
-    height: 28,
-    backgroundColor: Colors.palette.gray200,
+    width: 2, height: 28,
+    backgroundColor: Colors.dark.border,
   },
-  lineCompleted: {
-    backgroundColor: Colors.palette.green,
-  },
-  stepContent: {
-    flex: 1,
-    paddingBottom: 24,
-    gap: 2,
-  },
+  lineCompleted: { backgroundColor: Colors.palette.green },
+  stepContent: { flex: 1, paddingBottom: 24, gap: 2 },
   stepName: {
     fontFamily: "Inter_600SemiBold",
     fontSize: 15,
-    color: Colors.palette.gray900,
+    color: Colors.dark.textSub,
   },
-  stepNameCompleted: {
-    color: Colors.palette.gray500,
-  },
-  stepNameActive: {
-    color: Colors.palette.gold,
-  },
+  stepNameCompleted: { color: Colors.dark.textMuted },
+  stepNameActive: { color: Colors.palette.gold },
+  stepNameError: { color: Colors.palette.red },
   stepStatus: {
     fontFamily: "Inter_400Regular",
     fontSize: 12,
-    color: Colors.palette.gray400,
+    color: Colors.dark.textMuted,
   },
 });

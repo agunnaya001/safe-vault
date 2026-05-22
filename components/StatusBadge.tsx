@@ -10,11 +10,11 @@ interface StatusBadgeProps {
 }
 
 const variantColors: Record<BadgeVariant, { bg: string; text: string }> = {
-  success: { bg: "rgba(34,197,94,0.15)", text: Colors.palette.green },
-  warning: { bg: "rgba(232,168,56,0.15)", text: Colors.palette.gold },
-  error: { bg: "rgba(239,68,68,0.15)", text: Colors.palette.red },
-  info: { bg: "rgba(45,212,191,0.15)", text: Colors.palette.teal },
-  pending: { bg: "rgba(100,116,139,0.15)", text: Colors.palette.gray500 },
+  success: { bg: "rgba(34,197,94,0.14)",   text: Colors.palette.green },
+  warning: { bg: "rgba(232,168,56,0.14)",  text: Colors.palette.gold },
+  error:   { bg: "rgba(239,68,68,0.14)",   text: Colors.palette.red },
+  info:    { bg: "rgba(45,212,191,0.14)",  text: Colors.palette.teal },
+  pending: { bg: "rgba(122,150,190,0.14)", text: Colors.dark.textSub },
 };
 
 export function StatusBadge({ label, variant = "info" }: StatusBadgeProps) {
@@ -22,9 +22,7 @@ export function StatusBadge({ label, variant = "info" }: StatusBadgeProps) {
   return (
     <View style={[styles.badge, { backgroundColor: colors.bg }]}>
       <View style={[styles.dot, { backgroundColor: colors.text }]} />
-      <Text style={[styles.label, { color: colors.text, fontFamily: "Inter_600SemiBold" }]}>
-        {label}
-      </Text>
+      <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
     </View>
   );
 }
@@ -38,12 +36,6 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     gap: 6,
   },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  label: {
-    fontSize: 12,
-  },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  label: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
 });

@@ -4,6 +4,7 @@ import * as SplashScreen from "expo-splash-screen";
 import React, { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
+import { StatusBar } from "expo-status-bar";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { queryClient } from "@/lib/query-client";
 import { SafeProvider } from "@/contexts/SafeContext";
@@ -19,17 +20,20 @@ SplashScreen.preventAutoHideAsync();
 
 function RootLayoutNav() {
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="safe-details" />
-      <Stack.Screen name="migration" />
-      <Stack.Screen name="verify" />
-    </Stack>
+    <>
+      <StatusBar style="light" />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: "#06101E" } }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="safe-details" options={{ animation: "slide_from_right" }} />
+        <Stack.Screen name="migration" options={{ animation: "slide_from_right" }} />
+        <Stack.Screen name="verify" options={{ animation: "slide_from_right" }} />
+      </Stack>
+    </>
   );
 }
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
@@ -37,18 +41,18 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
-    if (fontsLoaded) {
+    if (fontsLoaded || fontError) {
       SplashScreen.hideAsync();
     }
-  }, [fontsLoaded]);
+  }, [fontsLoaded, fontError]);
 
-  if (!fontsLoaded) return null;
+  if (!fontsLoaded && !fontError) return null;
 
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <SafeProvider>
-          <GestureHandlerRootView>
+          <GestureHandlerRootView style={{ flex: 1, backgroundColor: "#06101E" }}>
             <KeyboardProvider>
               <RootLayoutNav />
             </KeyboardProvider>
