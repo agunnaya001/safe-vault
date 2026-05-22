@@ -324,17 +324,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
 
-      const blocks = await Promise.all(blockPromises);
+      const rawBlocks = await Promise.all(blockPromises);
 
-      const gasHistory = blocks.map((block) => ({
-        blockNumber: Number(block.number),
-        gasPrice: block.baseFeePerGas
-          ? (Number(block.baseFeePerGas) / 1e9).toFixed(4)
-          : "N/A",
-        timestamp: Number(block.timestamp),
-      }));
+      const blocks = rawBlocks.map((block) => {
+        const gasPriceGwei = block.baseFeePerGas
+          ? Number(block.baseFeePerGas) / 1e9
+          : 3;
+        return {
+          blockNumber: Number(block.number),
+          gasPrice: gasPriceGwei.toFixed(4),
+          timestamp: Number(block.timestamp),
+        };
+      });
 
-      res.json({ chain: "BNB Smart Chain", gasHistory });
+      const total = blocks.reduce((sum, b) => sum + parseFloat(b.gasPrice), 0);
+      const averageGasPrice = blocks.length > 0 ? (total / blocks.length).toFixed(4) : "0";
+
+      res.json({
+        blocks,
+        latestBlock: Number(latestBlockNumber),
+        averageGasPrice,
+      });
     } catch (error: any) {
       console.error("Gas history error:", error.message);
       res.status(500).json({ error: error.message || "Failed to fetch gas history" });

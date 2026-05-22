@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback } from "react";
 import {
   View,
   Text,
@@ -38,8 +38,6 @@ interface GasHistory {
   averageGasPrice: string;
 }
 
-const BNB_PRICE = 600;
-
 const OPERATIONS = [
   { name: "BNB Transfer", gas: 21000, icon: "send" as const },
   { name: "Safe Transaction", gas: 100000, icon: "shield" as const },
@@ -59,15 +57,15 @@ function formatGwei(value: string | number): string {
   return num.toFixed(2);
 }
 
-function estimateUsd(gasUsed: number, gasPriceGwei: number): string {
-  const cost = gasUsed * gasPriceGwei * 1e-9 * BNB_PRICE;
+function estimateUsd(gasUsed: number, gasPriceGwei: number, bnbPrice: number): string {
+  const price = bnbPrice > 0 ? bnbPrice : 600;
+  const cost = gasUsed * gasPriceGwei * 1e-9 * price;
   if (cost < 0.01) return "<$0.01";
   return `$${cost.toFixed(4)}`;
 }
 
 function GasBar({ block, maxGas, index }: { block: GasBlock; maxGas: number; index: number }) {
-  const gwei = parseFloat(block.gasPrice) / 1e9;
-  const gweiDisplay = gwei > 0 ? gwei : parseFloat(block.gasPrice);
+  const gweiDisplay = parseFloat(block.gasPrice);
   const ratio = maxGas > 0 ? gweiDisplay / maxGas : 0;
   const barHeight = Math.max(8, ratio * 120);
   const color = getBarColor(gweiDisplay);
@@ -116,23 +114,32 @@ export default function GasScreen() {
     staleTime: 10000,
   });
 
+  const priceQuery = useQuery<{ price: number; change24h: number }>({
+    queryKey: ["/api/chain/bnb-price"],
+    queryFn: async () => {
+      const base = getApiUrl();
+      const url = new URL("/api/chain/bnb-price", base);
+      const res = await fetch(url.toString());
+      if (!res.ok) throw new Error("Failed to fetch");
+      return res.json();
+    },
+    staleTime: 60000,
+  });
+
   const onRefresh = useCallback(async () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    await Promise.all([statusQuery.refetch(), historyQuery.refetch()]);
-  }, [statusQuery, historyQuery]);
+    if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    await Promise.all([statusQuery.refetch(), historyQuery.refetch(), priceQuery.refetch()]);
+  }, [statusQuery, historyQuery, priceQuery]);
 
   const isRefreshing = statusQuery.isFetching || historyQuery.isFetching;
   const status = statusQuery.data;
   const history = historyQuery.data;
+  const bnbPrice = priceQuery.data?.price ?? 0;
 
   const gasPriceGwei = status?.gasPriceGwei ? parseFloat(status.gasPriceGwei) : 0;
 
   const blocks = history?.blocks?.slice(-10) ?? [];
-  const maxGas = blocks.reduce((max, b) => {
-    const g = parseFloat(b.gasPrice) / 1e9;
-    const val = g > 0 ? g : parseFloat(b.gasPrice);
-    return Math.max(max, val);
-  }, 0);
+  const maxGas = blocks.reduce((max, b) => Math.max(max, parseFloat(b.gasPrice)), 0);
 
   const avgGas = history?.averageGasPrice ? parseFloat(history.averageGasPrice) : 0;
 
@@ -238,10 +245,12 @@ export default function GasScreen() {
               <Feather name="dollar-sign" size={18} color={Colors.palette.navy} />
               <Text style={styles.sectionTitle}>Operation Estimates</Text>
             </View>
-            <Text style={styles.estimateNote}>Based on current gas price · BNB @ ${BNB_PRICE}</Text>
+            <Text style={styles.estimateNote}>
+              Based on current gas price · BNB @ ${bnbPrice > 0 ? bnbPrice.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "…"}
+            </Text>
 
             {OPERATIONS.map((op, i) => {
-              const usd = estimateUsd(op.gas, gasPriceGwei);
+              const usd = estimateUsd(op.gas, gasPriceGwei, bnbPrice);
               const bnbCost = (op.gas * gasPriceGwei * 1e-9).toFixed(6);
               return (
                 <View key={op.name} style={[styles.opRow, i < OPERATIONS.length - 1 && styles.opRowBorder]}>
