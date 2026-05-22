@@ -17,6 +17,7 @@ import { GradientCard } from "@/components/GradientCard";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Animated, { FadeInDown } from "react-native-reanimated";
+import { getChain } from "@/constants/chains";
 
 interface TokenData {
   address: string;
@@ -31,19 +32,32 @@ interface SafeInfo {
   owners: string[];
   threshold: number;
   nonce: number;
+  symbol?: string;
+}
+
+interface PriceResponse {
+  prices: {
+    BNB: { price: number; change24h: number };
+    ETH: { price: number; change24h: number };
+    POL: { price: number; change24h: number };
+  };
+  price: number;
+  change24h: number;
 }
 
 const STABLECOINS = ["USDT", "USDC", "BUSD", "DAI", "FDUSD"];
 
 const TOKEN_COLORS: Record<string, string> = {
   BNB: Colors.palette.gold,
+  ETH: "#627EEA",
+  POL: "#8247E5",
   USDT: "#26A17B",
   USDC: "#2775CA",
   BUSD: "#F0B90B",
   DAI: "#F5AC37",
   FDUSD: "#00D395",
-  ETH: "#627EEA",
   BTCB: "#F7931A",
+  WBTC: "#F7931A",
   WBNB: Colors.palette.goldLight,
 };
 
@@ -53,8 +67,7 @@ function getTokenColor(symbol: string): string {
 
 function formatBalance(balance: string, decimals: number): number {
   const raw = parseFloat(balance);
-  if (isNaN(raw)) return 0;
-  return raw / Math.pow(10, decimals);
+  return isNaN(raw) ? 0 : raw;
 }
 
 function formatUsd(value: number): string {
@@ -73,36 +86,26 @@ function formatTokenBalance(val: number): string {
   return "0";
 }
 
-interface TokenCardProps {
-  symbol: string;
-  balance: number;
-  usdValue: number | null;
-  index: number;
-}
-
-function TokenCard({ symbol, balance, usdValue, index }: TokenCardProps) {
+function TokenCard({ symbol, balance, usdValue, index }: { symbol: string; balance: number; usdValue: number | null; index: number }) {
   const color = getTokenColor(symbol);
-
   return (
-    <Animated.View entering={FadeInDown.delay(index * 80).duration(400)} style={styles.tokenCard}>
-      <View style={styles.tokenCardLeft}>
-        <View style={[styles.tokenIcon, { backgroundColor: color + "20" }]}>
-          <MaterialCommunityIcons
-            name={symbol === "BNB" || symbol === "WBNB" ? "currency-btc" : "circle-multiple"}
-            size={20}
-            color={color}
-          />
-        </View>
-        <View>
-          <Text style={styles.tokenSymbol}>{symbol}</Text>
-          <Text style={styles.tokenBalance}>{formatTokenBalance(balance)}</Text>
-        </View>
+    <Animated.View entering={FadeInDown.delay(index * 70).duration(350)} style={styles.tokenCard}>
+      <View style={[styles.tokenIcon, { backgroundColor: color + "18" }]}>
+        <MaterialCommunityIcons
+          name={symbol === "BNB" || symbol === "WBNB" ? "currency-btc" : "circle-multiple"}
+          size={20}
+          color={color}
+        />
       </View>
-      <View style={styles.tokenCardRight}>
+      <View style={styles.tokenInfo}>
+        <Text style={styles.tokenSymbol}>{symbol}</Text>
+        <Text style={styles.tokenBalance}>{formatTokenBalance(balance)}</Text>
+      </View>
+      <View style={styles.tokenRight}>
         {usdValue !== null ? (
           <Text style={styles.tokenUsd}>{formatUsd(usdValue)}</Text>
         ) : (
-          <Text style={styles.tokenUsdNA}>--</Text>
+          <Text style={styles.tokenUsdNA}>—</Text>
         )}
       </View>
     </Animated.View>
@@ -112,30 +115,29 @@ function TokenCard({ symbol, balance, usdValue, index }: TokenCardProps) {
 export default function PortfolioScreen() {
   const insets = useSafeAreaInsets();
   const webTopInset = Platform.OS === "web" ? 67 : 0;
-  const webBottomInset = Platform.OS === "web" ? 34 : 0;
   const { activeSafe } = useSafeContext();
   const safeAddress = activeSafe?.address || "";
+  const chainId = activeSafe?.chainId ?? 56;
+  const chain = getChain(chainId);
   const [refreshing, setRefreshing] = useState(false);
 
-  const priceQuery = useQuery<{ price: number; change24h: number }>({
+  const priceQuery = useQuery<PriceResponse>({
     queryKey: ["/api/chain/bnb-price"],
     queryFn: async () => {
       const base = getApiUrl();
-      const url = new URL("/api/chain/bnb-price", base);
-      const res = await fetch(url.toString());
-      if (!res.ok) throw new Error("Failed to fetch");
+      const res = await fetch(new URL("/api/chain/bnb-price", base).toString());
+      if (!res.ok) throw new Error("Failed");
       return res.json();
     },
     staleTime: 60000,
   });
 
   const safeInfoQuery = useQuery<SafeInfo>({
-    queryKey: ["/api/safe/info", safeAddress],
+    queryKey: ["/api/safe/info", safeAddress, chainId],
     queryFn: async () => {
       const base = getApiUrl();
-      const url = new URL(`/api/safe/info?address=${safeAddress}`, base);
-      const res = await fetch(url.toString());
-      if (!res.ok) throw new Error("Failed to fetch");
+      const res = await fetch(new URL(`/api/safe/info?address=${safeAddress}&chainId=${chainId}`, base).toString());
+      if (!res.ok) throw new Error("Failed");
       return res.json();
     },
     enabled: !!safeAddress,
@@ -143,12 +145,11 @@ export default function PortfolioScreen() {
   });
 
   const tokensQuery = useQuery<{ tokens: TokenData[]; allTokens: TokenData[] }>({
-    queryKey: ["/api/safe/tokens", safeAddress],
+    queryKey: ["/api/safe/tokens", safeAddress, chainId],
     queryFn: async () => {
       const base = getApiUrl();
-      const url = new URL(`/api/safe/tokens?address=${safeAddress}`, base);
-      const res = await fetch(url.toString());
-      if (!res.ok) throw new Error("Failed to fetch");
+      const res = await fetch(new URL(`/api/safe/tokens?address=${safeAddress}&chainId=${chainId}`, base).toString());
+      if (!res.ok) throw new Error("Failed");
       return res.json();
     },
     enabled: !!safeAddress,
@@ -157,368 +158,223 @@ export default function PortfolioScreen() {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    await Promise.all([
-      priceQuery.refetch(),
-      safeInfoQuery.refetch(),
-      tokensQuery.refetch(),
-    ]);
+    if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    await Promise.all([priceQuery.refetch(), safeInfoQuery.refetch(), tokensQuery.refetch()]);
     setRefreshing(false);
   }, [priceQuery, safeInfoQuery, tokensQuery]);
 
-  const bnbPrice = priceQuery.data?.price ?? 0;
-  const change24h = priceQuery.data?.change24h ?? 0;
-  const bnbBalanceWei = safeInfoQuery.data?.balance ?? "0";
-  const bnbBalance = parseFloat(bnbBalanceWei) / 1e18;
-  const bnbUsd = bnbBalance * bnbPrice;
+  const prices = priceQuery.data?.prices;
+  const nativeSymbol = chain.symbol;
+  const nativePrice = prices?.[nativeSymbol as keyof typeof prices]?.price ?? prices?.BNB?.price ?? 0;
+  const nativeChange = prices?.[nativeSymbol as keyof typeof prices]?.change24h ?? prices?.BNB?.change24h ?? 0;
 
-  const tokensWithBalance = (tokensQuery.data?.tokens ?? []).filter(t => t.hasBalance);
+  const nativeBalance = parseFloat(safeInfoQuery.data?.balance ?? "0");
+  const nativeUsd = nativeBalance * nativePrice;
+
+  const tokensWithBalance = tokensQuery.data?.tokens ?? [];
 
   const tokenAllocations: { symbol: string; balance: number; usdValue: number | null; color: string }[] = [];
 
-  if (bnbBalance > 0) {
-    tokenAllocations.push({
-      symbol: "BNB",
-      balance: bnbBalance,
-      usdValue: bnbUsd,
-      color: getTokenColor("BNB"),
-    });
+  if (nativeBalance > 0) {
+    tokenAllocations.push({ symbol: nativeSymbol, balance: nativeBalance, usdValue: nativeUsd, color: getTokenColor(nativeSymbol) });
   }
 
   for (const t of tokensWithBalance) {
-    const bal = formatBalance(t.balance, t.decimals);
+    const bal = parseFloat(t.balance);
     if (bal <= 0) continue;
-
     let usdValue: number | null = null;
-    if (STABLECOINS.includes(t.symbol)) {
-      usdValue = bal;
-    } else if (t.symbol === "WBNB") {
-      usdValue = bal * bnbPrice;
-    }
-
-    tokenAllocations.push({
-      symbol: t.symbol,
-      balance: bal,
-      usdValue,
-      color: getTokenColor(t.symbol),
-    });
+    if (STABLECOINS.includes(t.symbol)) usdValue = bal;
+    tokenAllocations.push({ symbol: t.symbol, balance: bal, usdValue, color: getTokenColor(t.symbol) });
   }
 
   const totalUsd = tokenAllocations.reduce((sum, t) => sum + (t.usdValue ?? 0), 0);
-
-  const allocationSegments = tokenAllocations
-    .filter(t => t.usdValue !== null && t.usdValue > 0)
-    .sort((a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0));
-
-  const isLoading = priceQuery.isLoading || safeInfoQuery.isLoading || tokensQuery.isLoading;
-
-  if (isLoading && !refreshing) {
-    return (
-      <View style={[styles.container, styles.centered, { paddingTop: insets.top + webTopInset }]}>
-        <ActivityIndicator size="large" color={Colors.palette.gold} />
-        <Text style={styles.loadingText}>Loading portfolio...</Text>
-      </View>
-    );
-  }
+  const allocationSegments = tokenAllocations.filter(t => (t.usdValue ?? 0) > 0).sort((a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0));
+  const isLoading = (priceQuery.isLoading || safeInfoQuery.isLoading || tokensQuery.isLoading) && !refreshing;
 
   return (
     <View style={[styles.container, { paddingTop: insets.top + webTopInset }]}>
-      <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + webBottomInset + 20 }]}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={Colors.palette.gold}
-            colors={[Colors.palette.gold]}
-          />
-        }
-      >
-        <Text style={styles.screenTitle}>Portfolio</Text>
-
-        <GradientCard style={styles.heroCard}>
-          <View style={styles.heroHeader}>
-            <View style={styles.heroLabelRow}>
-              <Feather name="briefcase" size={16} color={Colors.palette.goldLight} />
-              <Text style={styles.heroLabel}>Total Balance</Text>
-            </View>
-          </View>
-          <Text style={styles.heroValue}>{formatUsd(totalUsd)}</Text>
-
-          <View style={styles.priceRow}>
-            <MaterialCommunityIcons name="currency-btc" size={16} color={Colors.palette.gold} />
-            <Text style={styles.priceText}>
-              BNB ${bnbPrice.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </Text>
-            <View style={[styles.changeBadge, { backgroundColor: change24h >= 0 ? Colors.palette.green + "20" : Colors.palette.red + "20" }]}>
-              <Feather
-                name={change24h >= 0 ? "trending-up" : "trending-down"}
-                size={12}
-                color={change24h >= 0 ? Colors.palette.green : Colors.palette.red}
-              />
-              <Text style={[styles.changeText, { color: change24h >= 0 ? Colors.palette.green : Colors.palette.red }]}>
-                {change24h >= 0 ? "+" : ""}{change24h.toFixed(2)}%
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.bnbDetail}>
-            <Text style={styles.bnbDetailText}>
-              {bnbBalance.toFixed(4)} BNB
-            </Text>
-          </View>
-        </GradientCard>
-
-        {allocationSegments.length > 0 && (
-          <View style={styles.allocationSection}>
-            <Text style={styles.sectionTitle}>Allocation</Text>
-            <View style={styles.allocationBar}>
-              {allocationSegments.map((seg, i) => {
-                const pct = totalUsd > 0 ? ((seg.usdValue ?? 0) / totalUsd) * 100 : 0;
-                if (pct < 1) return null;
-                return (
-                  <View
-                    key={seg.symbol}
-                    style={[
-                      styles.allocationSegment,
-                      {
-                        backgroundColor: seg.color,
-                        width: `${pct}%` as any,
-                        borderTopLeftRadius: i === 0 ? 6 : 0,
-                        borderBottomLeftRadius: i === 0 ? 6 : 0,
-                        borderTopRightRadius: i === allocationSegments.length - 1 ? 6 : 0,
-                        borderBottomRightRadius: i === allocationSegments.length - 1 ? 6 : 0,
-                      },
-                    ]}
-                  />
-                );
-              })}
-            </View>
-            <View style={styles.legendRow}>
-              {allocationSegments.map((seg) => {
-                const pct = totalUsd > 0 ? ((seg.usdValue ?? 0) / totalUsd) * 100 : 0;
-                if (pct < 1) return null;
-                return (
-                  <View key={seg.symbol} style={styles.legendItem}>
-                    <View style={[styles.legendDot, { backgroundColor: seg.color }]} />
-                    <Text style={styles.legendText}>{seg.symbol} {pct.toFixed(1)}%</Text>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        )}
-
-        <View style={styles.tokensSection}>
-          <Text style={styles.sectionTitle}>Assets</Text>
-          {tokenAllocations.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Feather name="inbox" size={32} color={Colors.palette.gray400} />
-              <Text style={styles.emptyText}>No assets found</Text>
-            </View>
-          ) : (
-            tokenAllocations
-              .sort((a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0))
-              .map((t, i) => (
-                <TokenCard
-                  key={t.symbol}
-                  symbol={t.symbol}
-                  balance={t.balance}
-                  usdValue={t.usdValue}
-                  index={i}
-                />
-              ))
-          )}
+      {isLoading ? (
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={Colors.palette.gold} />
+          <Text style={styles.loadingText}>Loading portfolio…</Text>
         </View>
-      </ScrollView>
+      ) : (
+        <ScrollView
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={Colors.palette.gold}
+            />
+          }
+        >
+          <Animated.View entering={FadeInDown.delay(0).duration(400)}>
+            <View style={styles.pageHeader}>
+              <Text style={styles.screenTitle}>Portfolio</Text>
+              <View style={[styles.chainTag, { borderColor: chain.color + "40", backgroundColor: chain.color + "10" }]}>
+                <View style={[styles.chainDot, { backgroundColor: chain.color }]} />
+                <Text style={[styles.chainTagText, { color: chain.color }]}>{chain.shortName}</Text>
+              </View>
+            </View>
+          </Animated.View>
+
+          <Animated.View entering={FadeInDown.delay(80).duration(400)}>
+            <GradientCard style={styles.heroCard}>
+              <View style={styles.heroHeader}>
+                <Feather name="briefcase" size={15} color={Colors.dark.textSub} />
+                <Text style={styles.heroLabel}>Total Portfolio Value</Text>
+              </View>
+              <Text style={styles.heroValue}>{formatUsd(totalUsd)}</Text>
+
+              <View style={styles.priceRow}>
+                <View style={[styles.priceTag, { backgroundColor: chain.color + "18" }]}>
+                  <Text style={[styles.priceTagText, { color: chain.color }]}>
+                    {nativeSymbol} ${nativePrice.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </Text>
+                </View>
+                <View style={[styles.changeBadge, { backgroundColor: nativeChange >= 0 ? Colors.palette.green + "18" : Colors.palette.red + "18" }]}>
+                  <Feather
+                    name={nativeChange >= 0 ? "trending-up" : "trending-down"}
+                    size={11}
+                    color={nativeChange >= 0 ? Colors.palette.green : Colors.palette.red}
+                  />
+                  <Text style={[styles.changeText, { color: nativeChange >= 0 ? Colors.palette.green : Colors.palette.red }]}>
+                    {nativeChange >= 0 ? "+" : ""}{nativeChange.toFixed(2)}%
+                  </Text>
+                </View>
+              </View>
+              <Text style={styles.nativeDetail}>{nativeBalance.toFixed(4)} {nativeSymbol}</Text>
+            </GradientCard>
+          </Animated.View>
+
+          {allocationSegments.length > 0 && (
+            <Animated.View entering={FadeInDown.delay(160).duration(400)} style={styles.section}>
+              <Text style={styles.sectionLabel}>ALLOCATION</Text>
+              <View style={styles.allocationBar}>
+                {allocationSegments.map((seg, i) => {
+                  const pct = totalUsd > 0 ? ((seg.usdValue ?? 0) / totalUsd) * 100 : 0;
+                  if (pct < 1) return null;
+                  return (
+                    <View
+                      key={seg.symbol}
+                      style={[
+                        styles.allocationSegment,
+                        {
+                          backgroundColor: seg.color,
+                          width: `${pct}%` as any,
+                          borderTopLeftRadius: i === 0 ? 6 : 0,
+                          borderBottomLeftRadius: i === 0 ? 6 : 0,
+                          borderTopRightRadius: i === allocationSegments.length - 1 ? 6 : 0,
+                          borderBottomRightRadius: i === allocationSegments.length - 1 ? 6 : 0,
+                        },
+                      ]}
+                    />
+                  );
+                })}
+              </View>
+              <View style={styles.legendRow}>
+                {allocationSegments.map(seg => {
+                  const pct = totalUsd > 0 ? ((seg.usdValue ?? 0) / totalUsd) * 100 : 0;
+                  if (pct < 1) return null;
+                  return (
+                    <View key={seg.symbol} style={styles.legendItem}>
+                      <View style={[styles.legendDot, { backgroundColor: seg.color }]} />
+                      <Text style={styles.legendText}>{seg.symbol} {pct.toFixed(0)}%</Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </Animated.View>
+          )}
+
+          <Animated.View entering={FadeInDown.delay(240).duration(400)}>
+            <Text style={styles.sectionLabel}>ASSETS</Text>
+            {tokenAllocations.length === 0 ? (
+              <View style={styles.emptyState}>
+                <Feather name="inbox" size={32} color={Colors.dark.textMuted} />
+                <Text style={styles.emptyText}>No assets found</Text>
+              </View>
+            ) : (
+              <View style={styles.tokenList}>
+                {tokenAllocations
+                  .sort((a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0))
+                  .map((t, i) => (
+                    <TokenCard key={t.symbol} symbol={t.symbol} balance={t.balance} usdValue={t.usdValue} index={i} />
+                  ))}
+              </View>
+            )}
+          </Animated.View>
+        </ScrollView>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.light.background,
+  container: { flex: 1, backgroundColor: Colors.dark.bg },
+  centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
+  loadingText: { fontFamily: "Inter_500Medium", fontSize: 14, color: Colors.dark.textSub },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 8, gap: 20 },
+  pageHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 },
+  screenTitle: { fontFamily: "Inter_700Bold", fontSize: 28, color: Colors.dark.text },
+  chainTag: {
+    flexDirection: "row", alignItems: "center", gap: 5,
+    paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, borderWidth: 1,
   },
-  centered: {
-    alignItems: "center",
-    justifyContent: "center",
+  chainDot: { width: 6, height: 6, borderRadius: 3 },
+  chainTagText: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
+  heroCard: { paddingVertical: 22, paddingHorizontal: 22 },
+  heroHeader: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 },
+  heroLabel: { fontFamily: "Inter_500Medium", fontSize: 12, color: Colors.dark.textSub },
+  heroValue: { fontFamily: "Inter_700Bold", fontSize: 38, color: Colors.palette.white, marginBottom: 12 },
+  priceRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  priceTag: {
+    paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10,
   },
-  loadingText: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 14,
-    color: Colors.palette.gray500,
-    marginTop: 12,
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-  },
-  screenTitle: {
-    fontFamily: "Inter_700Bold",
-    fontSize: 28,
-    color: Colors.palette.gray900,
-    marginTop: 12,
-    marginBottom: 20,
-  },
-  heroCard: {
-    marginBottom: 24,
-    paddingVertical: 24,
-    paddingHorizontal: 24,
-  },
-  heroHeader: {
-    marginBottom: 4,
-  },
-  heroLabelRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  heroLabel: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 13,
-    color: Colors.palette.gray400,
-    letterSpacing: 0.5,
-  },
-  heroValue: {
-    fontFamily: "Inter_700Bold",
-    fontSize: 40,
-    color: Colors.palette.white,
-    marginTop: 4,
-    marginBottom: 12,
-  },
-  priceRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  priceText: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 14,
-    color: Colors.palette.gray300,
-  },
+  priceTagText: { fontFamily: "Inter_600SemiBold", fontSize: 13 },
   changeBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
+    flexDirection: "row", alignItems: "center", gap: 4,
+    paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12,
   },
-  changeText: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 12,
-  },
-  bnbDetail: {
-    marginTop: 8,
-  },
-  bnbDetailText: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 13,
-    color: Colors.palette.gray400,
-  },
-  allocationSection: {
-    marginBottom: 24,
-  },
-  sectionTitle: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 18,
-    color: Colors.palette.gray900,
-    marginBottom: 12,
+  changeText: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
+  nativeDetail: { fontFamily: "Inter_400Regular", fontSize: 13, color: Colors.dark.textSub, marginTop: 8 },
+  section: {},
+  sectionLabel: {
+    fontFamily: "Inter_600SemiBold", fontSize: 11, color: Colors.dark.textMuted,
+    letterSpacing: 1, textTransform: "uppercase", marginBottom: 12,
   },
   allocationBar: {
-    flexDirection: "row",
-    height: 10,
-    borderRadius: 6,
-    overflow: "hidden",
-    backgroundColor: Colors.palette.gray200,
+    flexDirection: "row", height: 8, borderRadius: 6,
+    overflow: "hidden", backgroundColor: Colors.dark.surfaceHigh,
   },
-  allocationSegment: {
-    height: 10,
-  },
-  legendRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-    marginTop: 10,
-  },
-  legendItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  legendText: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 12,
-    color: Colors.palette.gray600,
-  },
-  tokensSection: {
-    marginBottom: 20,
-  },
+  allocationSegment: { height: 8 },
+  legendRow: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 10 },
+  legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
+  legendDot: { width: 7, height: 7, borderRadius: 4 },
+  legendText: { fontFamily: "Inter_400Regular", fontSize: 12, color: Colors.dark.textSub },
+  tokenList: { gap: 8 },
   tokenCard: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: Colors.light.surface,
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 10,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 1,
-  },
-  tokenCardLeft: {
-    flexDirection: "row",
-    alignItems: "center",
     gap: 12,
+    backgroundColor: Colors.dark.surface,
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
   },
   tokenIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
+    width: 40, height: 40, borderRadius: 12,
+    alignItems: "center", justifyContent: "center", flexShrink: 0,
   },
-  tokenSymbol: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 15,
-    color: Colors.palette.gray900,
-  },
-  tokenBalance: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 13,
-    color: Colors.palette.gray500,
-    marginTop: 2,
-  },
-  tokenCardRight: {
-    alignItems: "flex-end",
-  },
-  tokenUsd: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 15,
-    color: Colors.palette.gray900,
-  },
-  tokenUsdNA: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 14,
-    color: Colors.palette.gray400,
-  },
-  emptyState: {
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 40,
-    gap: 8,
-  },
-  emptyText: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 14,
-    color: Colors.palette.gray500,
-  },
+  tokenInfo: { flex: 1 },
+  tokenSymbol: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: Colors.dark.text },
+  tokenBalance: { fontFamily: "Inter_400Regular", fontSize: 12, color: Colors.dark.textSub, marginTop: 2 },
+  tokenRight: { alignItems: "flex-end" },
+  tokenUsd: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: Colors.dark.text },
+  tokenUsdNA: { fontFamily: "Inter_500Medium", fontSize: 14, color: Colors.dark.textMuted },
+  emptyState: { alignItems: "center", paddingVertical: 40, gap: 10 },
+  emptyText: { fontFamily: "Inter_400Regular", fontSize: 14, color: Colors.dark.textSub },
 });

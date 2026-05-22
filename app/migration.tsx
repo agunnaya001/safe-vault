@@ -120,7 +120,7 @@ export default function MigrationScreen() {
     <View style={[styles.container, { paddingTop: insets.top + webTopInset }]}>
       <View style={styles.nav}>
         <Pressable onPress={handleBack} hitSlop={12}>
-          <Feather name="arrow-left" size={24} color={Colors.palette.gray900} />
+          <Feather name="arrow-left" size={24} color={Colors.dark.text} />
         </Pressable>
         <Text style={styles.navTitle}>Migrate Safe</Text>
         <View style={{ width: 24 }} />
@@ -313,17 +313,17 @@ const summaryStyles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.palette.gray100,
+    borderBottomColor: Colors.dark.divider,
   },
   label: {
     fontFamily: "Inter_500Medium",
     fontSize: 14,
-    color: Colors.palette.gray500,
+    color: Colors.dark.textSub,
   },
   value: {
     fontFamily: "Inter_600SemiBold",
     fontSize: 14,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
   },
   successValue: {
     color: Colors.palette.green,
@@ -333,7 +333,7 @@ const summaryStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.light.background,
+    backgroundColor: Colors.dark.bg,
   },
   nav: {
     flexDirection: "row",
@@ -345,7 +345,7 @@ const styles = StyleSheet.create({
   navTitle: {
     fontFamily: "Inter_600SemiBold",
     fontSize: 17,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
   },
   scrollContent: {
     padding: 20,
@@ -375,7 +375,7 @@ const styles = StyleSheet.create({
   configLabel: {
     fontFamily: "Inter_600SemiBold",
     fontSize: 15,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
   },
   inputRow: {
     flexDirection: "row",
@@ -391,7 +391,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: "Inter_600SemiBold",
     fontSize: 18,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
     paddingVertical: 16,
   },
   inputSuffix: {
@@ -459,7 +459,7 @@ const styles = StyleSheet.create({
   runningTitle: {
     fontFamily: "Inter_600SemiBold",
     fontSize: 16,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
   },
   stepsCard: {
     backgroundColor: Colors.light.surface,
@@ -488,12 +488,12 @@ const styles = StyleSheet.create({
   completeTitle: {
     fontFamily: "Inter_700Bold",
     fontSize: 22,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
   },
   completeDesc: {
     fontFamily: "Inter_400Regular",
     fontSize: 14,
-    color: Colors.palette.gray500,
+    color: Colors.dark.textSub,
     textAlign: "center",
     lineHeight: 20,
   },
@@ -510,7 +510,7 @@ const styles = StyleSheet.create({
   summaryTitle: {
     fontFamily: "Inter_700Bold",
     fontSize: 16,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
     marginBottom: 4,
   },
   verifyButton: {

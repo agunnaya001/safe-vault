@@ -109,7 +109,7 @@ export default function VerifyScreen() {
     <View style={[styles.container, { paddingTop: insets.top + webTopInset }]}>
       <View style={styles.nav}>
         <Pressable onPress={handleBack} hitSlop={12}>
-          <Feather name="arrow-left" size={24} color={Colors.palette.gray900} />
+          <Feather name="arrow-left" size={24} color={Colors.dark.text} />
         </Pressable>
         <Text style={styles.navTitle}>Verify Migration</Text>
         <View style={{ width: 24 }} />
@@ -296,7 +296,7 @@ const compStyles = StyleSheet.create({
   row: {
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.palette.gray100,
+    borderBottomColor: Colors.dark.divider,
     gap: 8,
   },
   labelCol: {
@@ -307,7 +307,7 @@ const compStyles = StyleSheet.create({
   label: {
     fontFamily: "Inter_600SemiBold",
     fontSize: 14,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
   },
   valuesCol: {
     flexDirection: "row",
@@ -315,7 +315,7 @@ const compStyles = StyleSheet.create({
   },
   valueWrap: {
     flex: 1,
-    backgroundColor: Colors.palette.gray100,
+    backgroundColor: Colors.dark.divider,
     borderRadius: 10,
     padding: 10,
     gap: 2,
@@ -329,14 +329,14 @@ const compStyles = StyleSheet.create({
   value: {
     fontFamily: "Inter_600SemiBold",
     fontSize: 13,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
   },
 });
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.light.background,
+    backgroundColor: Colors.dark.bg,
   },
   nav: {
     flexDirection: "row",
@@ -348,7 +348,7 @@ const styles = StyleSheet.create({
   navTitle: {
     fontFamily: "Inter_600SemiBold",
     fontSize: 17,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
   },
   scrollContent: {
     padding: 20,
@@ -371,12 +371,12 @@ const styles = StyleSheet.create({
   inputLabel: {
     fontFamily: "Inter_600SemiBold",
     fontSize: 15,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
   },
   input: {
     fontFamily: "Inter_400Regular",
     fontSize: 15,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
     backgroundColor: Colors.light.surface,
     borderRadius: 14,
     borderWidth: 1,
@@ -448,12 +448,12 @@ const styles = StyleSheet.create({
   resultTitle: {
     fontFamily: "Inter_700Bold",
     fontSize: 20,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
   },
   resultDesc: {
     fontFamily: "Inter_400Regular",
     fontSize: 14,
-    color: Colors.palette.gray500,
+    color: Colors.dark.textSub,
     textAlign: "center",
   },
   comparisonCard: {
@@ -469,7 +469,7 @@ const styles = StyleSheet.create({
   comparisonTitle: {
     fontFamily: "Inter_700Bold",
     fontSize: 16,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
     marginBottom: 4,
   },
   ownersComparison: {
@@ -486,7 +486,7 @@ const styles = StyleSheet.create({
   ownersTitle: {
     fontFamily: "Inter_700Bold",
     fontSize: 16,
-    color: Colors.palette.gray900,
+    color: Colors.dark.text,
   },
   ownerColumns: {
     flexDirection: "row",
@@ -507,7 +507,7 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     fontSize: 13,
     color: Colors.palette.gray700,
-    backgroundColor: Colors.palette.gray100,
+    backgroundColor: Colors.dark.divider,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 8,

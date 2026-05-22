@@ -32,16 +32,13 @@ export function MetricTile({
 
 const styles = StyleSheet.create({
   tile: {
-    backgroundColor: Colors.light.surface,
+    backgroundColor: Colors.dark.surface,
     borderRadius: 16,
     padding: 16,
     flex: 1,
     minWidth: 140,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
   },
   iconWrap: {
     width: 36,
@@ -54,18 +51,18 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: "Inter_500Medium",
     fontSize: 12,
-    color: Colors.palette.gray500,
+    color: Colors.dark.textSub,
     marginBottom: 4,
   },
   value: {
     fontFamily: "Inter_700Bold",
-    fontSize: 20,
-    color: Colors.palette.gray900,
+    fontSize: 18,
+    color: Colors.dark.text,
   },
   subtitle: {
     fontFamily: "Inter_400Regular",
     fontSize: 11,
-    color: Colors.palette.gray400,
+    color: Colors.dark.textMuted,
     marginTop: 2,
   },
 });

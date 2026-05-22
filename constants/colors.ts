@@ -23,18 +23,32 @@ const palette = {
   gray900: "#0F172A",
 };
 
+const dark = {
+  bg: "#06101E",
+  surface: "#0B1929",
+  surfaceHigh: "#0F2035",
+  surfacePop: "#132545",
+  inputBg: "rgba(255,255,255,0.05)",
+  border: "rgba(255,255,255,0.07)",
+  divider: "rgba(255,255,255,0.04)",
+  text: "#E4EDFF",
+  textSub: "#7A96BE",
+  textMuted: "#3D5A80",
+  overlay: "rgba(6,16,30,0.85)",
+};
+
 export default {
   light: {
-    text: palette.gray900,
-    textSecondary: palette.gray500,
-    background: "#F8FAFC",
-    surface: palette.white,
-    surfaceElevated: palette.white,
+    text: dark.text,
+    textSecondary: dark.textSub,
+    background: dark.bg,
+    surface: dark.surface,
+    surfaceElevated: dark.surfaceHigh,
     tint: palette.gold,
-    tintText: palette.navy,
+    tintText: palette.white,
     accent: palette.teal,
-    border: palette.gray200,
-    tabIconDefault: palette.gray400,
+    border: dark.border,
+    tabIconDefault: "#3D5A80",
     tabIconSelected: palette.gold,
     success: palette.green,
     error: palette.red,
@@ -45,5 +59,6 @@ export default {
     cardGradientStart: palette.navy,
     cardGradientEnd: palette.navyMid,
   },
+  dark,
   palette,
 };

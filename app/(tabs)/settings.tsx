@@ -9,123 +9,59 @@ import {
   TextInput,
   Alert,
   ActivityIndicator,
-  Linking,
+  KeyboardAvoidingView,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useQuery } from "@tanstack/react-query";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import Animated, { FadeInDown, FadeOutUp, Layout } from "react-native-reanimated";
+import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeContext } from "@/contexts/SafeContext";
 import { getApiUrl } from "@/lib/query-client";
 import Colors from "@/constants/colors";
+import { CHAIN_LIST, getChain } from "@/constants/chains";
 
-interface AddressLookupResult {
+interface AddressLookup {
   isSafe: boolean;
   address: string;
   owners?: string[];
   threshold?: number;
-}
-
-function truncate(addr: string): string {
-  if (!addr || addr.length < 10) return addr;
-  return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
+  chainId: number;
 }
 
 function SafeCard({
-  safe,
-  isActive,
-  onActivate,
-  onRemove,
-  index,
+  address, label, chainId, isActive, onActivate, onRemove,
 }: {
-  safe: { address: string; label: string; addedAt: string };
-  isActive: boolean;
-  onActivate: () => void;
-  onRemove: () => void;
-  index: number;
+  address: string; label: string; chainId: number; isActive: boolean;
+  onActivate: () => void; onRemove: () => void;
 }) {
-  const safeInfoQuery = useQuery<{ owners: string[]; threshold: number; balance: string }>({
-    queryKey: ["/api/safe/info", safe.address],
-    queryFn: async () => {
-      const base = getApiUrl();
-      const url = new URL(`/api/safe/info?address=${safe.address}`, base);
-      const res = await fetch(url.toString());
-      if (!res.ok) throw new Error("Failed");
-      return res.json();
-    },
-    staleTime: 120000,
-  });
-
-  const handleRemove = () => {
-    if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-    Alert.alert(
-      "Remove Safe",
-      `Remove "${safe.label}" from your vault?\n\n${truncate(safe.address)}`,
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Remove", style: "destructive", onPress: onRemove },
-      ]
-    );
-  };
+  const chain = getChain(chainId);
+  const truncated = `${address.slice(0, 8)}...${address.slice(-6)}`;
 
   return (
-    <Animated.View
-      entering={FadeInDown.delay(index * 80).duration(350)}
-      exiting={FadeOutUp.duration(250)}
-      layout={Layout.springify()}
-    >
-      <Pressable
-        onPress={isActive ? undefined : onActivate}
-        style={({ pressed }) => [
-          styles.safeCard,
-          isActive && styles.safeCardActive,
-          pressed && !isActive && styles.safeCardPressed,
-        ]}
-      >
-        <View style={[styles.safeIconWrap, { backgroundColor: isActive ? Colors.palette.gold + "20" : Colors.palette.gray100 }]}>
-          <MaterialCommunityIcons
-            name="shield-check"
-            size={22}
-            color={isActive ? Colors.palette.gold : Colors.palette.gray400}
-          />
+    <Animated.View entering={FadeInDown.duration(300)} style={[styles.safeCard, isActive && styles.safeCardActive]}>
+      <Pressable onPress={onActivate} style={styles.safeCardInner}>
+        <View style={[styles.safeIconWrap, { backgroundColor: isActive ? Colors.palette.gold + "18" : Colors.dark.surfaceHigh }]}>
+          <MaterialCommunityIcons name="shield-check" size={20} color={isActive ? Colors.palette.gold : Colors.dark.textSub} />
         </View>
-
-        <View style={styles.safeInfo}>
-          <View style={styles.safeLabelRow}>
-            <Text style={[styles.safeLabel, isActive && styles.safeLabelActive]} numberOfLines={1}>
-              {safe.label}
-            </Text>
+        <View style={styles.safeCardInfo}>
+          <View style={styles.safeCardTitleRow}>
+            <Text style={styles.safeCardLabel}>{label}</Text>
             {isActive && (
               <View style={styles.activePill}>
+                <View style={styles.activeDot} />
                 <Text style={styles.activePillText}>Active</Text>
               </View>
             )}
           </View>
-          <Text style={styles.safeAddress}>{truncate(safe.address)}</Text>
-          {safeInfoQuery.data ? (
-            <Text style={styles.safeMeta}>
-              {safeInfoQuery.data.owners.length} owners · {safeInfoQuery.data.threshold}/{safeInfoQuery.data.owners.length} · {parseFloat(safeInfoQuery.data.balance).toFixed(4)} BNB
-            </Text>
-          ) : safeInfoQuery.isLoading ? (
-            <Text style={styles.safeMeta}>Loading…</Text>
-          ) : null}
+          <Text style={styles.safeCardAddr}>{truncated}</Text>
+          <View style={[styles.chainTag, { borderColor: chain.color + "30", backgroundColor: chain.color + "0E" }]}>
+            <View style={[styles.chainDot, { backgroundColor: chain.color }]} />
+            <Text style={[styles.chainTagText, { color: chain.color }]}>{chain.name}</Text>
+          </View>
         </View>
-
-        <View style={styles.safeActions}>
-          <Pressable
-            onPress={() => Linking.openURL(`https://bscscan.com/address/${safe.address}`)}
-            style={styles.safeActionBtn}
-            hitSlop={8}
-          >
-            <Feather name="external-link" size={15} color={Colors.palette.gray400} />
-          </Pressable>
-          {!isActive && (
-            <Pressable onPress={handleRemove} style={styles.safeActionBtn} hitSlop={8}>
-              <Feather name="trash-2" size={15} color={Colors.palette.red} />
-            </Pressable>
-          )}
-        </View>
+        <Pressable onPress={onRemove} hitSlop={12} style={styles.removeBtn}>
+          <Feather name="trash-2" size={16} color={Colors.dark.textMuted} />
+        </Pressable>
       </Pressable>
     </Animated.View>
   );
@@ -134,564 +70,391 @@ function SafeCard({
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const webTopInset = Platform.OS === "web" ? 67 : 0;
-  const webBottomInset = Platform.OS === "web" ? 34 : 0;
   const { safes, activeSafe, addSafe, removeSafe, setActiveSafe } = useSafeContext();
 
-  const [showAddForm, setShowAddForm] = useState(false);
   const [newAddress, setNewAddress] = useState("");
   const [newLabel, setNewLabel] = useState("");
-  const [lookupResult, setLookupResult] = useState<AddressLookupResult | null>(null);
-  const [lookupLoading, setLookupLoading] = useState(false);
-  const [lookupError, setLookupError] = useState("");
+  const [selectedChainId, setSelectedChainId] = useState(56);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [lookupResult, setLookupResult] = useState<AddressLookup | null>(null);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
 
-  const isValidAddress = /^0x[0-9a-fA-F]{40}$/.test(newAddress.trim());
-
-  const handleLookup = useCallback(async () => {
-    if (!isValidAddress) return;
-    setLookupLoading(true);
-    setLookupError("");
+  const handleVerify = useCallback(async () => {
+    if (!newAddress.startsWith("0x") || newAddress.length !== 42) {
+      setLookupError("Enter a valid 0x address (42 characters)");
+      return;
+    }
+    if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setIsVerifying(true);
+    setLookupError(null);
     setLookupResult(null);
     try {
-      const base = getApiUrl();
-      const url = new URL(`/api/safe/address-lookup?address=${newAddress.trim()}`, base);
-      const res = await fetch(url.toString());
-      const data = await res.json();
+      const res = await fetch(new URL(`/api/safe/address-lookup?address=${newAddress}&chainId=${selectedChainId}`, getApiUrl()).toString());
+      const data: AddressLookup = await res.json();
       setLookupResult(data);
-      if (data.isSafe && !newLabel) {
-        setNewLabel(`Safe ${safes.length + 1}`);
-      }
+      if (!data.isSafe) setLookupError("This address is not a Gnosis Safe on the selected chain");
     } catch {
-      setLookupError("Could not verify address. Check your connection.");
+      setLookupError("Network error — check connection");
     } finally {
-      setLookupLoading(false);
+      setIsVerifying(false);
     }
-  }, [newAddress, isValidAddress, safes.length, newLabel]);
+  }, [newAddress, selectedChainId]);
 
-  const handleAddSafe = useCallback(() => {
-    const addr = newAddress.trim();
-    const label = newLabel.trim() || `Safe ${safes.length + 1}`;
-    if (!isValidAddress) return;
-    addSafe(addr, label);
-    setActiveSafe(addr);
+  const handleAdd = () => {
+    if (!lookupResult?.isSafe) return;
     if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setNewAddress("");
-    setNewLabel("");
-    setLookupResult(null);
-    setShowAddForm(false);
-  }, [newAddress, newLabel, isValidAddress, addSafe, setActiveSafe, safes.length]);
+    addSafe(newAddress, newLabel.trim() || "My Safe", selectedChainId);
+    setNewAddress(""); setNewLabel(""); setLookupResult(null); setShowAdd(false);
+  };
 
-  const handleCancel = () => {
-    setShowAddForm(false);
-    setNewAddress("");
-    setNewLabel("");
-    setLookupResult(null);
-    setLookupError("");
+  const handleRemove = (address: string, label: string) => {
+    if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    Alert.alert("Remove Safe", `Remove "${label}" from your vault list?`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Remove", style: "destructive", onPress: () => removeSafe(address) },
+    ]);
+  };
+
+  const handleActivate = (address: string) => {
+    if (address === activeSafe?.address) return;
+    if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setActiveSafe(address);
   };
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top + webTopInset }]}>
-      <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + webBottomInset + 40 }]}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.header}>
-          <Text style={styles.screenTitle}>Settings</Text>
-        </View>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={[styles.container, { paddingTop: insets.top + webTopInset }]}>
+        <ScrollView
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Page Header */}
+          <Animated.View entering={FadeInDown.delay(0).duration(400)}>
+            <View style={styles.pageHeader}>
+              <View style={styles.logoRow}>
+                <View style={styles.logoIcon}>
+                  <MaterialCommunityIcons name="shield-crown" size={18} color={Colors.palette.gold} />
+                </View>
+                <View>
+                  <Text style={styles.screenTitle}>My Vaults</Text>
+                  <Text style={styles.screenSubtitle}>Manage your Gnosis Safes</Text>
+                </View>
+              </View>
+              <Pressable
+                onPress={() => {
+                  if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setShowAdd(v => !v);
+                  setLookupResult(null); setLookupError(null);
+                }}
+                style={[styles.addToggleBtn, showAdd && styles.addToggleBtnActive]}
+              >
+                <Feather name={showAdd ? "x" : "plus"} size={18} color={showAdd ? Colors.palette.red : Colors.palette.gold} />
+              </Pressable>
+            </View>
+          </Animated.View>
 
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <MaterialCommunityIcons name="shield-multiple" size={18} color={Colors.palette.navy} />
-            <Text style={styles.sectionTitle}>My Safes</Text>
-            <Text style={styles.safeCount}>{safes.length}</Text>
-          </View>
+          {/* Add Safe Form */}
+          {showAdd && (
+            <Animated.View entering={FadeInDown.duration(300)} style={styles.addCard}>
+              <Text style={styles.cardTitle}>Add a Safe</Text>
 
-          {safes.map((safe, i) => (
-            <SafeCard
-              key={safe.address}
-              safe={safe}
-              isActive={activeSafe?.address === safe.address}
-              onActivate={() => {
-                if (Platform.OS !== "web") Haptics.selectionAsync();
-                setActiveSafe(safe.address);
-              }}
-              onRemove={() => removeSafe(safe.address)}
-              index={i}
-            />
-          ))}
+              <Text style={styles.fieldLabel}>Network</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chainSelectorRow}>
+                {CHAIN_LIST.map(c => {
+                  const sel = selectedChainId === c.id;
+                  return (
+                    <Pressable
+                      key={c.id}
+                      onPress={() => {
+                        if (Platform.OS !== "web") Haptics.selectionAsync();
+                        setSelectedChainId(c.id);
+                        setLookupResult(null); setLookupError(null);
+                      }}
+                      style={[styles.chainOption, sel && { borderColor: c.color, backgroundColor: c.color + "12" }]}
+                    >
+                      <View style={[styles.chainOptionDot, { backgroundColor: c.color }]} />
+                      <Text style={[styles.chainOptionText, sel && { color: c.color }]}>{c.shortName}</Text>
+                      {sel && <Feather name="check" size={10} color={c.color} />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
 
-          {showAddForm ? (
-            <Animated.View entering={FadeInDown.duration(300)} style={styles.addForm}>
-              <Text style={styles.addFormTitle}>Add Safe Address</Text>
-
+              <Text style={styles.fieldLabel}>Label</Text>
               <View style={styles.inputWrap}>
-                <Feather name="shield" size={16} color={Colors.palette.gray400} style={styles.inputIcon} />
+                <Feather name="tag" size={15} color={Colors.dark.textMuted} />
                 <TextInput
                   style={styles.input}
-                  placeholder="0x... Safe contract address"
-                  placeholderTextColor={Colors.palette.gray400}
+                  value={newLabel}
+                  onChangeText={setNewLabel}
+                  placeholder="e.g. Team Treasury"
+                  placeholderTextColor={Colors.dark.textMuted}
+                  maxLength={40}
+                />
+              </View>
+
+              <Text style={styles.fieldLabel}>Safe Address</Text>
+              <View style={styles.inputWrap}>
+                <Feather name="shield" size={15} color={Colors.dark.textMuted} />
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
                   value={newAddress}
-                  onChangeText={(v) => { setNewAddress(v); setLookupResult(null); setLookupError(""); }}
+                  onChangeText={t => { setNewAddress(t); setLookupResult(null); setLookupError(null); }}
+                  placeholder="0x..."
+                  placeholderTextColor={Colors.dark.textMuted}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  spellCheck={false}
-                  onEndEditing={handleLookup}
                 />
-                {newAddress.length > 0 && (
-                  <Pressable onPress={() => { setNewAddress(""); setLookupResult(null); }} hitSlop={8}>
-                    <Feather name="x" size={16} color={Colors.palette.gray400} />
-                  </Pressable>
-                )}
               </View>
 
-              {isValidAddress && (
-                <View style={styles.inputWrap}>
-                  <Feather name="tag" size={16} color={Colors.palette.gray400} style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Label (e.g. Team Safe)"
-                    placeholderTextColor={Colors.palette.gray400}
-                    value={newLabel}
-                    onChangeText={setNewLabel}
-                  />
-                </View>
-              )}
+              <Pressable
+                onPress={handleVerify}
+                disabled={isVerifying || newAddress.length < 10}
+                style={[styles.verifyBtn, (isVerifying || newAddress.length < 10) && styles.verifyBtnDisabled]}
+              >
+                {isVerifying
+                  ? <ActivityIndicator size="small" color={Colors.palette.navy} />
+                  : <Feather name="search" size={15} color={Colors.palette.navy} />
+                }
+                <Text style={styles.verifyBtnText}>{isVerifying ? "Checking on-chain…" : "Verify Address"}</Text>
+              </Pressable>
 
-              {isValidAddress && !lookupResult && !lookupLoading && (
-                <Pressable onPress={handleLookup} style={styles.verifyBtn}>
-                  <Feather name="search" size={14} color={Colors.palette.teal} />
-                  <Text style={styles.verifyBtnText}>Verify on-chain</Text>
-                </Pressable>
-              )}
-
-              {lookupLoading && (
-                <View style={styles.lookupStatus}>
-                  <ActivityIndicator size="small" color={Colors.palette.gold} />
-                  <Text style={styles.lookupStatusText}>Verifying address…</Text>
-                </View>
-              )}
-
-              {lookupError ? (
-                <View style={[styles.lookupStatus, styles.lookupError]}>
+              {lookupError && (
+                <View style={styles.errorBox}>
                   <Feather name="alert-circle" size={14} color={Colors.palette.red} />
-                  <Text style={[styles.lookupStatusText, { color: Colors.palette.red }]}>{lookupError}</Text>
-                </View>
-              ) : null}
-
-              {lookupResult && (
-                <View style={[styles.lookupResult, { borderColor: lookupResult.isSafe ? Colors.palette.green + "40" : Colors.palette.red + "40" }]}>
-                  <Feather
-                    name={lookupResult.isSafe ? "check-circle" : "alert-triangle"}
-                    size={16}
-                    color={lookupResult.isSafe ? Colors.palette.green : Colors.palette.red}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.lookupResultText, { color: lookupResult.isSafe ? Colors.palette.green : Colors.palette.red }]}>
-                      {lookupResult.isSafe ? "Valid Gnosis Safe" : "Not a Gnosis Safe"}
-                    </Text>
-                    {lookupResult.isSafe && lookupResult.owners && (
-                      <Text style={styles.lookupResultMeta}>
-                        {lookupResult.owners.length} owners · {lookupResult.threshold}/{lookupResult.owners.length} threshold
-                      </Text>
-                    )}
-                  </View>
+                  <Text style={styles.errorBoxText}>{lookupError}</Text>
                 </View>
               )}
 
-              <View style={styles.addFormButtons}>
-                <Pressable onPress={handleCancel} style={styles.cancelBtn}>
-                  <Text style={styles.cancelBtnText}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  onPress={handleAddSafe}
-                  style={[styles.confirmBtn, !isValidAddress && styles.confirmBtnDisabled]}
-                  disabled={!isValidAddress}
-                >
-                  <Feather name="plus" size={16} color={isValidAddress ? Colors.palette.white : Colors.palette.gray400} />
-                  <Text style={[styles.confirmBtnText, !isValidAddress && styles.confirmBtnTextDisabled]}>
-                    Add Safe
-                  </Text>
-                </Pressable>
-              </View>
+              {lookupResult?.isSafe && (
+                <Animated.View entering={FadeInDown.duration(250)} style={styles.successBox}>
+                  <View style={styles.successHeader}>
+                    <Feather name="check-circle" size={16} color={Colors.palette.green} />
+                    <Text style={styles.successTitle}>Verified Gnosis Safe</Text>
+                  </View>
+                  <View style={styles.lookupRow}>
+                    <Text style={styles.lookupLabel}>Owners</Text>
+                    <Text style={styles.lookupValue}>{lookupResult.owners?.length ?? 0}</Text>
+                  </View>
+                  <View style={styles.lookupRow}>
+                    <Text style={styles.lookupLabel}>Threshold</Text>
+                    <Text style={styles.lookupValue}>{lookupResult.threshold} of {lookupResult.owners?.length}</Text>
+                  </View>
+                  <Pressable onPress={handleAdd} style={styles.addBtn}>
+                    <Feather name="plus" size={15} color={Colors.palette.white} />
+                    <Text style={styles.addBtnText}>Add to My Vaults</Text>
+                  </Pressable>
+                </Animated.View>
+              )}
             </Animated.View>
-          ) : (
-            <Pressable
-              onPress={() => {
-                if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                setShowAddForm(true);
-              }}
-              style={({ pressed }) => [styles.addButton, pressed && styles.addButtonPressed]}
-            >
-              <Feather name="plus-circle" size={18} color={Colors.palette.teal} />
-              <Text style={styles.addButtonText}>Add Safe Address</Text>
-            </Pressable>
           )}
-        </View>
 
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <Feather name="info" size={17} color={Colors.palette.navy} />
-            <Text style={styles.sectionTitle}>About SafeVault</Text>
-          </View>
-          <View style={styles.aboutCard}>
-            <View style={styles.aboutRow}>
-              <Text style={styles.aboutKey}>Version</Text>
-              <Text style={styles.aboutValue}>1.0.0</Text>
-            </View>
-            <View style={[styles.aboutRow, styles.aboutRowBorder]}>
-              <Text style={styles.aboutKey}>Network</Text>
-              <Text style={styles.aboutValue}>BNB Smart Chain (56)</Text>
-            </View>
-            <View style={[styles.aboutRow, styles.aboutRowBorder]}>
-              <Text style={styles.aboutKey}>Safe Protocol</Text>
-              <Text style={styles.aboutValue}>Gnosis Safe v1.3+</Text>
-            </View>
-            <View style={[styles.aboutRow, styles.aboutRowBorder]}>
-              <Text style={styles.aboutKey}>Data Sources</Text>
-              <Text style={styles.aboutValue}>BSCScan · CoinGecko</Text>
-            </View>
-          </View>
-        </View>
+          {/* Safe List */}
+          <Animated.View entering={FadeInDown.delay(80).duration(400)} style={{ gap: 10 }}>
+            <Text style={styles.sectionLabel}>VAULTS ({safes.length})</Text>
+            {safes.length === 0 ? (
+              <View style={styles.emptyState}>
+                <MaterialCommunityIcons name="shield-off-outline" size={40} color={Colors.dark.textMuted} />
+                <Text style={styles.emptyTitle}>No Safes added</Text>
+                <Text style={styles.emptySubtitle}>Tap + to add a Gnosis Safe</Text>
+              </View>
+            ) : (
+              <View style={styles.safeList}>
+                {safes.map(safe => (
+                  <SafeCard
+                    key={safe.address}
+                    address={safe.address}
+                    label={safe.label}
+                    chainId={safe.chainId}
+                    isActive={activeSafe?.address === safe.address}
+                    onActivate={() => handleActivate(safe.address)}
+                    onRemove={() => handleRemove(safe.address, safe.label)}
+                  />
+                ))}
+              </View>
+            )}
+          </Animated.View>
 
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <Feather name="link" size={17} color={Colors.palette.navy} />
-            <Text style={styles.sectionTitle}>Resources</Text>
-          </View>
-          {[
-            { label: "Gnosis Safe Docs", url: "https://docs.safe.global", icon: "book-open" },
-            { label: "BSCScan Explorer", url: "https://bscscan.com", icon: "search" },
-            { label: "BNB Chain Docs", url: "https://docs.bnbchain.org", icon: "globe" },
-          ].map((link, i) => (
-            <Pressable
-              key={link.url}
-              onPress={() => Linking.openURL(link.url)}
-              style={({ pressed }) => [styles.linkRow, pressed && styles.linkRowPressed, i > 0 && styles.linkRowBorder]}
-            >
-              <Feather name={link.icon as any} size={16} color={Colors.palette.gray600} />
-              <Text style={styles.linkText}>{link.label}</Text>
-              <Feather name="chevron-right" size={16} color={Colors.palette.gray300} />
-            </Pressable>
-          ))}
-        </View>
-      </ScrollView>
-    </View>
+          {/* Supported Networks */}
+          <Animated.View entering={FadeInDown.delay(160).duration(400)} style={styles.infoCard}>
+            <View style={styles.infoHeader}>
+              <Feather name="globe" size={15} color={Colors.dark.textSub} />
+              <Text style={styles.infoTitle}>Supported Networks</Text>
+            </View>
+            {CHAIN_LIST.map(c => (
+              <View key={c.id} style={styles.chainInfoRow}>
+                <View style={[styles.chainInfoDot, { backgroundColor: c.color }]} />
+                <Text style={styles.chainInfoName}>{c.name}</Text>
+                <Text style={styles.chainInfoSymbol}>{c.symbol}</Text>
+                <Text style={styles.chainInfoId}>#{c.id}</Text>
+              </View>
+            ))}
+          </Animated.View>
+
+          {/* About SafeVault */}
+          <Animated.View entering={FadeInDown.delay(220).duration(400)} style={styles.aboutCard}>
+            <View style={styles.aboutLogoRow}>
+              <View style={styles.aboutIcon}>
+                <MaterialCommunityIcons name="shield-crown" size={22} color={Colors.palette.gold} />
+              </View>
+              <View>
+                <Text style={styles.aboutName}>SafeVault</Text>
+                <Text style={styles.aboutVersion}>Multi-Chain Safe Manager · v2.0</Text>
+              </View>
+            </View>
+            <Text style={styles.aboutDesc}>
+              Manage, monitor and migrate your Gnosis Safe multi-sigs across 6 EVM networks. Real on-chain data, no custodial risk.
+            </Text>
+            <View style={styles.aboutTags}>
+              {["Non-Custodial", "Open Source", "Multi-Chain", "Real Data"].map(tag => (
+                <View key={tag} style={styles.tag}>
+                  <Text style={styles.tagText}>{tag}</Text>
+                </View>
+              ))}
+            </View>
+          </Animated.View>
+        </ScrollView>
+      </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.light.background,
+  container: { flex: 1, backgroundColor: Colors.dark.bg },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 8, gap: 20 },
+  pageHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  logoRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  logoIcon: {
+    width: 36, height: 36, borderRadius: 10,
+    backgroundColor: Colors.palette.gold + "18", alignItems: "center", justifyContent: "center",
+    borderWidth: 1, borderColor: Colors.palette.gold + "25",
   },
-  scrollContent: {
-    paddingHorizontal: 20,
+  screenTitle: { fontFamily: "Inter_700Bold", fontSize: 24, color: Colors.dark.text },
+  screenSubtitle: { fontFamily: "Inter_400Regular", fontSize: 12, color: Colors.dark.textSub, marginTop: 1 },
+  addToggleBtn: {
+    width: 40, height: 40, borderRadius: 12,
+    backgroundColor: Colors.dark.surface, alignItems: "center", justifyContent: "center",
+    borderWidth: 1, borderColor: Colors.dark.border,
   },
-  header: {
-    paddingTop: 8,
-    marginBottom: 20,
+  addToggleBtnActive: { backgroundColor: Colors.palette.red + "10", borderColor: Colors.palette.red + "30" },
+  addCard: {
+    backgroundColor: Colors.dark.surface, borderRadius: 20,
+    padding: 18, borderWidth: 1, borderColor: Colors.dark.border, gap: 10,
   },
-  screenTitle: {
-    fontFamily: "Inter_700Bold",
-    fontSize: 28,
-    color: Colors.palette.gray900,
+  cardTitle: { fontFamily: "Inter_700Bold", fontSize: 16, color: Colors.dark.text, marginBottom: 2 },
+  fieldLabel: { fontFamily: "Inter_500Medium", fontSize: 12, color: Colors.dark.textSub },
+  chainSelectorRow: { gap: 8, paddingBottom: 2 },
+  chainOption: {
+    flexDirection: "row", alignItems: "center", gap: 5,
+    paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20,
+    backgroundColor: Colors.dark.surfaceHigh, borderWidth: 1, borderColor: Colors.dark.border,
   },
-  section: {
-    marginBottom: 28,
-  },
-  sectionHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 14,
-  },
-  sectionTitle: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 17,
-    color: Colors.palette.gray900,
-    flex: 1,
-  },
-  safeCount: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 13,
-    color: Colors.palette.gray400,
-    backgroundColor: Colors.palette.gray100,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 10,
-  },
-  safeCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: Colors.light.surface,
-    borderRadius: 16,
-    padding: 14,
-    marginBottom: 10,
-    borderWidth: 1.5,
-    borderColor: "transparent",
-    gap: 12,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 1,
-  },
-  safeCardActive: {
-    borderColor: Colors.palette.gold + "60",
-    backgroundColor: Colors.palette.gold + "05",
-  },
-  safeCardPressed: {
-    opacity: 0.85,
-  },
-  safeIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  safeInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  safeLabelRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  safeLabel: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 15,
-    color: Colors.palette.gray800,
-    flexShrink: 1,
-  },
-  safeLabelActive: {
-    color: Colors.palette.gray900,
-  },
-  activePill: {
-    backgroundColor: Colors.palette.gold + "20",
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  activePillText: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 10,
-    color: Colors.palette.gold,
-  },
-  safeAddress: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 12,
-    color: Colors.palette.gray500,
-    marginTop: 1,
-  },
-  safeMeta: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 11,
-    color: Colors.palette.gray400,
-    marginTop: 2,
-  },
-  safeActions: {
-    flexDirection: "row",
-    gap: 8,
-    flexShrink: 0,
-  },
-  safeActionBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: Colors.palette.gray100,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  addButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: Colors.light.surface,
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1.5,
-    borderColor: Colors.palette.teal + "30",
-    borderStyle: "dashed",
-  },
-  addButtonPressed: {
-    opacity: 0.75,
-  },
-  addButtonText: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 15,
-    color: Colors.palette.teal,
-  },
-  addForm: {
-    backgroundColor: Colors.light.surface,
-    borderRadius: 20,
-    padding: 18,
-    gap: 12,
-    borderWidth: 1,
-    borderColor: Colors.palette.gray200,
-  },
-  addFormTitle: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 16,
-    color: Colors.palette.gray900,
-    marginBottom: 2,
-  },
+  chainOptionDot: { width: 7, height: 7, borderRadius: 4 },
+  chainOptionText: { fontFamily: "Inter_600SemiBold", fontSize: 12, color: Colors.dark.textSub },
   inputWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: Colors.palette.gray100,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 10,
-  },
-  inputIcon: {
-    flexShrink: 0,
+    flexDirection: "row", alignItems: "center", gap: 8,
+    backgroundColor: Colors.dark.surfaceHigh, borderRadius: 12,
+    paddingHorizontal: 12, borderWidth: 1, borderColor: Colors.dark.border,
   },
   input: {
-    flex: 1,
-    fontFamily: "Inter_400Regular",
-    fontSize: 14,
-    color: Colors.palette.gray900,
+    fontFamily: "Inter_400Regular", fontSize: 14,
+    color: Colors.dark.text, paddingVertical: 12, flex: 1,
   },
   verifyBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    alignSelf: "flex-start",
-    backgroundColor: Colors.palette.teal + "12",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
+    flexDirection: "row", alignItems: "center", gap: 8,
+    backgroundColor: Colors.palette.gold, borderRadius: 12,
+    paddingHorizontal: 18, paddingVertical: 12, justifyContent: "center", marginTop: 4,
   },
-  verifyBtnText: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 13,
-    color: Colors.palette.teal,
+  verifyBtnDisabled: { opacity: 0.4 },
+  verifyBtnText: { fontFamily: "Inter_600SemiBold", fontSize: 14, color: Colors.palette.navy },
+  errorBox: {
+    flexDirection: "row", alignItems: "center", gap: 8,
+    backgroundColor: Colors.palette.red + "10", padding: 12,
+    borderRadius: 10, borderWidth: 1, borderColor: Colors.palette.red + "20",
   },
-  lookupStatus: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 4,
+  errorBoxText: { fontFamily: "Inter_500Medium", fontSize: 13, color: Colors.palette.red, flex: 1 },
+  successBox: {
+    backgroundColor: Colors.palette.green + "08", borderRadius: 12,
+    padding: 14, borderWidth: 1, borderColor: Colors.palette.green + "20", gap: 8,
   },
-  lookupError: {
-    backgroundColor: Colors.palette.red + "08",
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: 10,
+  successHeader: { flexDirection: "row", alignItems: "center", gap: 7 },
+  successTitle: { fontFamily: "Inter_600SemiBold", fontSize: 14, color: Colors.palette.green },
+  lookupRow: { flexDirection: "row", justifyContent: "space-between" },
+  lookupLabel: { fontFamily: "Inter_400Regular", fontSize: 13, color: Colors.dark.textSub },
+  lookupValue: { fontFamily: "Inter_600SemiBold", fontSize: 13, color: Colors.dark.text },
+  addBtn: {
+    flexDirection: "row", alignItems: "center", gap: 7, justifyContent: "center",
+    backgroundColor: Colors.palette.green, borderRadius: 10, paddingVertical: 11, marginTop: 4,
   },
-  lookupStatusText: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 13,
-    color: Colors.palette.gray500,
+  addBtnText: { fontFamily: "Inter_600SemiBold", fontSize: 14, color: Colors.palette.white },
+  sectionLabel: {
+    fontFamily: "Inter_600SemiBold", fontSize: 11, color: Colors.dark.textMuted,
+    letterSpacing: 1, textTransform: "uppercase",
   },
-  lookupResult: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
-    backgroundColor: Colors.palette.gray100,
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
+  safeList: { gap: 10 },
+  safeCard: {
+    backgroundColor: Colors.dark.surface, borderRadius: 18,
+    borderWidth: 1, borderColor: Colors.dark.border, overflow: "hidden",
   },
-  lookupResultText: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 13,
+  safeCardActive: { borderColor: Colors.palette.gold + "50", backgroundColor: Colors.palette.navy },
+  safeCardInner: { flexDirection: "row", alignItems: "center", padding: 14, gap: 12 },
+  safeIconWrap: { width: 44, height: 44, borderRadius: 13, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  safeCardInfo: { flex: 1, gap: 5 },
+  safeCardTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  safeCardLabel: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: Colors.dark.text },
+  activePill: {
+    flexDirection: "row", alignItems: "center", gap: 4,
+    backgroundColor: Colors.palette.green + "18", paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8,
   },
-  lookupResultMeta: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 12,
-    color: Colors.palette.gray500,
-    marginTop: 2,
+  activeDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: Colors.palette.green },
+  activePillText: { fontFamily: "Inter_600SemiBold", fontSize: 10, color: Colors.palette.green },
+  safeCardAddr: { fontFamily: "Inter_400Regular", fontSize: 12, color: Colors.dark.textSub },
+  chainTag: {
+    flexDirection: "row", alignItems: "center", gap: 5,
+    paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, borderWidth: 1, alignSelf: "flex-start",
   },
-  addFormButtons: {
-    flexDirection: "row",
-    gap: 10,
-    marginTop: 4,
+  chainDot: { width: 5, height: 5, borderRadius: 3 },
+  chainTagText: { fontFamily: "Inter_600SemiBold", fontSize: 10 },
+  removeBtn: { padding: 8 },
+  emptyState: { alignItems: "center", paddingVertical: 32, gap: 8 },
+  emptyTitle: { fontFamily: "Inter_600SemiBold", fontSize: 16, color: Colors.dark.textSub },
+  emptySubtitle: { fontFamily: "Inter_400Regular", fontSize: 13, color: Colors.dark.textMuted },
+  infoCard: {
+    backgroundColor: Colors.dark.surface, borderRadius: 18,
+    padding: 16, borderWidth: 1, borderColor: Colors.dark.border, gap: 0,
   },
-  cancelBtn: {
-    flex: 1,
-    alignItems: "center",
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.palette.gray100,
+  infoHeader: { flexDirection: "row", alignItems: "center", gap: 7, marginBottom: 10 },
+  infoTitle: { fontFamily: "Inter_600SemiBold", fontSize: 14, color: Colors.dark.text },
+  chainInfoRow: {
+    flexDirection: "row", alignItems: "center", paddingVertical: 9, gap: 8,
+    borderTopWidth: 1, borderTopColor: Colors.dark.divider,
   },
-  cancelBtnText: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 14,
-    color: Colors.palette.gray600,
-  },
-  confirmBtn: {
-    flex: 2,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.palette.navy,
-  },
-  confirmBtnDisabled: {
-    backgroundColor: Colors.palette.gray200,
-  },
-  confirmBtnText: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 14,
-    color: Colors.palette.white,
-  },
-  confirmBtnTextDisabled: {
-    color: Colors.palette.gray400,
-  },
+  chainInfoDot: { width: 8, height: 8, borderRadius: 4 },
+  chainInfoName: { fontFamily: "Inter_500Medium", fontSize: 13, color: Colors.dark.text, flex: 1 },
+  chainInfoSymbol: { fontFamily: "Inter_600SemiBold", fontSize: 12, color: Colors.dark.textSub, marginRight: 8 },
+  chainInfoId: { fontFamily: "Inter_400Regular", fontSize: 11, color: Colors.dark.textMuted },
   aboutCard: {
-    backgroundColor: Colors.light.surface,
-    borderRadius: 16,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: Colors.palette.gray200,
+    backgroundColor: Colors.dark.surface, borderRadius: 18,
+    padding: 18, borderWidth: 1, borderColor: Colors.palette.gold + "20", gap: 12,
   },
-  aboutRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 13,
+  aboutLogoRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  aboutIcon: {
+    width: 46, height: 46, borderRadius: 13,
+    backgroundColor: Colors.palette.gold + "18", alignItems: "center", justifyContent: "center",
+    borderWidth: 1, borderColor: Colors.palette.gold + "30",
   },
-  aboutRowBorder: {
-    borderTopWidth: 1,
-    borderTopColor: Colors.palette.gray100,
+  aboutName: { fontFamily: "Inter_700Bold", fontSize: 18, color: Colors.dark.text },
+  aboutVersion: { fontFamily: "Inter_400Regular", fontSize: 12, color: Colors.dark.textSub, marginTop: 2 },
+  aboutDesc: {
+    fontFamily: "Inter_400Regular", fontSize: 14, color: Colors.dark.textSub,
+    lineHeight: 21, borderTopWidth: 1, borderTopColor: Colors.dark.divider, paddingTop: 12,
   },
-  aboutKey: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 14,
-    color: Colors.palette.gray500,
+  aboutTags: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  tag: {
+    backgroundColor: Colors.dark.surfaceHigh, paddingHorizontal: 10, paddingVertical: 4,
+    borderRadius: 10, borderWidth: 1, borderColor: Colors.dark.border,
   },
-  aboutValue: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 14,
-    color: Colors.palette.gray800,
-  },
-  linkRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    backgroundColor: Colors.light.surface,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  linkRowBorder: {
-    borderTopWidth: 1,
-    borderTopColor: Colors.palette.gray100,
-  },
-  linkRowPressed: {
-    backgroundColor: Colors.palette.gray100,
-  },
-  linkText: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 14,
-    color: Colors.palette.gray800,
-    flex: 1,
-  },
+  tagText: { fontFamily: "Inter_500Medium", fontSize: 11, color: Colors.dark.textSub },
 });

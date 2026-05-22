@@ -1,27 +1,30 @@
 import { createContext, useContext, useState, useEffect, useMemo, useCallback, ReactNode } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { DEFAULT_CHAIN_ID } from "@/constants/chains";
 
-interface SafeEntry {
+export interface SafeEntry {
   address: string;
   label: string;
   addedAt: string;
+  chainId: number;
 }
 
 interface SafeContextValue {
   safes: SafeEntry[];
   activeSafe: SafeEntry | null;
-  addSafe: (address: string, label: string) => void;
+  addSafe: (address: string, label: string, chainId?: number) => void;
   removeSafe: (address: string) => void;
   setActiveSafe: (address: string) => void;
   isLoaded: boolean;
 }
 
-const STORAGE_KEY = "safevault_safes";
-const ACTIVE_KEY = "safevault_active";
+const STORAGE_KEY = "safevault_safes_v2";
+const ACTIVE_KEY = "safevault_active_v2";
 const DEFAULT_SAFE: SafeEntry = {
   address: "0x31e148CC048cab695cE180f7d503F65C52A02E13",
   label: "Main Safe",
   addedAt: new Date().toISOString(),
+  chainId: DEFAULT_CHAIN_ID,
 };
 
 const SafeContext = createContext<SafeContextValue | null>(null);
@@ -41,12 +44,13 @@ export function SafeProvider({ children }: { children: ReactNode }) {
       const storedActive = await AsyncStorage.getItem(ACTIVE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored) as SafeEntry[];
-        if (parsed.length > 0) {
-          setSafes(parsed);
-          if (storedActive && parsed.find(s => s.address === storedActive)) {
+        const migrated = parsed.map(s => ({ ...s, chainId: s.chainId ?? DEFAULT_CHAIN_ID }));
+        if (migrated.length > 0) {
+          setSafes(migrated);
+          if (storedActive && migrated.find(s => s.address === storedActive)) {
             setActiveAddress(storedActive);
           } else {
-            setActiveAddress(parsed[0].address);
+            setActiveAddress(migrated[0].address);
           }
         }
       }
@@ -60,10 +64,10 @@ export function SafeProvider({ children }: { children: ReactNode }) {
     } catch {}
   };
 
-  const addSafe = useCallback((address: string, label: string) => {
+  const addSafe = useCallback((address: string, label: string, chainId: number = DEFAULT_CHAIN_ID) => {
     setSafes(prev => {
       if (prev.find(s => s.address.toLowerCase() === address.toLowerCase())) return prev;
-      const next = [...prev, { address, label, addedAt: new Date().toISOString() }];
+      const next = [...prev, { address, label, addedAt: new Date().toISOString(), chainId }];
       persistSafes(next);
       return next;
     });

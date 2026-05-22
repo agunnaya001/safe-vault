@@ -16,6 +16,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Animated, { FadeInDown } from "react-native-reanimated";
+import { useSafeContext } from "@/contexts/SafeContext";
+import { getChain } from "@/constants/chains";
 
 interface ChainStatus {
   chain: string;
@@ -24,6 +26,7 @@ interface ChainStatus {
   gasPrice: string;
   gasPriceGwei: string;
   rpcConnected: boolean;
+  symbol: string;
 }
 
 interface GasBlock {
@@ -38,8 +41,13 @@ interface GasHistory {
   averageGasPrice: string;
 }
 
+interface PriceResponse {
+  prices: Record<string, { price: number; change24h: number }>;
+  price: number;
+}
+
 const OPERATIONS = [
-  { name: "BNB Transfer", gas: 21000, icon: "send" as const },
+  { name: "Native Transfer", gas: 21000, icon: "send" as const },
   { name: "Safe Transaction", gas: 100000, icon: "shield" as const },
   { name: "Token Transfer", gas: 65000, icon: "repeat" as const },
   { name: "Safe Deployment", gas: 250000, icon: "plus-circle" as const },
@@ -57,27 +65,26 @@ function formatGwei(value: string | number): string {
   return num.toFixed(2);
 }
 
-function estimateUsd(gasUsed: number, gasPriceGwei: number, bnbPrice: number): string {
-  const price = bnbPrice > 0 ? bnbPrice : 600;
+function estimateUsd(gasUsed: number, gasPriceGwei: number, nativePrice: number): string {
+  const price = nativePrice > 0 ? nativePrice : 600;
   const cost = gasUsed * gasPriceGwei * 1e-9 * price;
-  if (cost < 0.01) return "<$0.01";
+  if (cost < 0.001) return "<$0.01";
   return `$${cost.toFixed(4)}`;
 }
 
 function GasBar({ block, maxGas, index }: { block: GasBlock; maxGas: number; index: number }) {
   const gweiDisplay = parseFloat(block.gasPrice);
   const ratio = maxGas > 0 ? gweiDisplay / maxGas : 0;
-  const barHeight = Math.max(8, ratio * 120);
+  const barHeight = Math.max(6, ratio * 110);
   const color = getBarColor(gweiDisplay);
   const blockLabel = block.blockNumber.toString().slice(-4);
 
   return (
-    <Animated.View
-      entering={FadeInDown.delay(index * 50).springify()}
-      style={styles.barContainer}
-    >
+    <Animated.View entering={FadeInDown.delay(index * 40).springify()} style={styles.barContainer}>
       <Text style={styles.barValue}>{formatGwei(gweiDisplay)}</Text>
-      <View style={[styles.bar, { height: barHeight, backgroundColor: color }]} />
+      <View style={[styles.bar, { height: barHeight, backgroundColor: color + "CC" }]}>
+        <View style={[StyleSheet.absoluteFillObject, { backgroundColor: color, opacity: 0.3, borderRadius: 4 }]} />
+      </View>
       <Text style={styles.barLabel}>…{blockLabel}</Text>
     </Animated.View>
   );
@@ -86,15 +93,15 @@ function GasBar({ block, maxGas, index }: { block: GasBlock; maxGas: number; ind
 export default function GasScreen() {
   const insets = useSafeAreaInsets();
   const webTopInset = Platform.OS === "web" ? 67 : 0;
-  const pulseRef = useRef(true);
+  const { activeSafe } = useSafeContext();
+  const chainId = activeSafe?.chainId ?? 56;
+  const chain = getChain(chainId);
 
   const statusQuery = useQuery<ChainStatus>({
-    queryKey: ["/api/chain/status"],
+    queryKey: ["/api/chain/status", chainId],
     queryFn: async () => {
-      const base = getApiUrl();
-      const url = new URL("/api/chain/status", base);
-      const res = await fetch(url.toString());
-      if (!res.ok) throw new Error("Failed to fetch");
+      const res = await fetch(new URL(`/api/chain/status?chainId=${chainId}`, getApiUrl()).toString());
+      if (!res.ok) throw new Error("Failed");
       return res.json();
     },
     refetchInterval: 15000,
@@ -102,25 +109,21 @@ export default function GasScreen() {
   });
 
   const historyQuery = useQuery<GasHistory>({
-    queryKey: ["/api/chain/gas-history"],
+    queryKey: ["/api/chain/gas-history", chainId],
     queryFn: async () => {
-      const base = getApiUrl();
-      const url = new URL("/api/chain/gas-history", base);
-      const res = await fetch(url.toString());
-      if (!res.ok) throw new Error("Failed to fetch");
+      const res = await fetch(new URL(`/api/chain/gas-history?chainId=${chainId}`, getApiUrl()).toString());
+      if (!res.ok) throw new Error("Failed");
       return res.json();
     },
     refetchInterval: 15000,
     staleTime: 10000,
   });
 
-  const priceQuery = useQuery<{ price: number; change24h: number }>({
+  const priceQuery = useQuery<PriceResponse>({
     queryKey: ["/api/chain/bnb-price"],
     queryFn: async () => {
-      const base = getApiUrl();
-      const url = new URL("/api/chain/bnb-price", base);
-      const res = await fetch(url.toString());
-      if (!res.ok) throw new Error("Failed to fetch");
+      const res = await fetch(new URL("/api/chain/bnb-price", getApiUrl()).toString());
+      if (!res.ok) throw new Error("Failed");
       return res.json();
     },
     staleTime: 60000,
@@ -134,66 +137,75 @@ export default function GasScreen() {
   const isRefreshing = statusQuery.isFetching || historyQuery.isFetching;
   const status = statusQuery.data;
   const history = historyQuery.data;
-  const bnbPrice = priceQuery.data?.price ?? 0;
-
+  const nativePrice = priceQuery.data?.prices?.[chain.symbol]?.price ?? priceQuery.data?.price ?? 0;
   const gasPriceGwei = status?.gasPriceGwei ? parseFloat(status.gasPriceGwei) : 0;
 
   const blocks = history?.blocks?.slice(-10) ?? [];
   const maxGas = blocks.reduce((max, b) => Math.max(max, parseFloat(b.gasPrice)), 0);
-
   const avgGas = history?.averageGasPrice ? parseFloat(history.averageGasPrice) : 0;
+
+  const gasLevel = gasPriceGwei < 3 ? { label: "Low", color: Colors.palette.green } :
+    gasPriceGwei <= 5 ? { label: "Normal", color: Colors.palette.gold } :
+    { label: "High", color: Colors.palette.red };
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top + webTopInset }]}>
       <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={!!isRefreshing} onRefresh={onRefresh} />
+          <RefreshControl
+            refreshing={!!isRefreshing}
+            onRefresh={onRefresh}
+            tintColor={Colors.palette.gold}
+          />
         }
       >
-        <Animated.View entering={FadeInDown.delay(100).springify()}>
+        <Animated.View entering={FadeInDown.delay(0).duration(400)}>
           <View style={styles.headerRow}>
-            <Text style={styles.screenTitle}>Gas Tracker</Text>
-            <View style={styles.liveIndicator}>
+            <View>
+              <Text style={styles.screenTitle}>Gas Tracker</Text>
+              <View style={[styles.chainTag, { borderColor: chain.color + "40", backgroundColor: chain.color + "10" }]}>
+                <View style={[styles.chainDot, { backgroundColor: chain.color }]} />
+                <Text style={[styles.chainTagText, { color: chain.color }]}>{chain.name}</Text>
+              </View>
+            </View>
+            <View style={styles.liveChip}>
               <View style={styles.liveDot} />
-              <Text style={styles.liveText}>Live</Text>
+              <Text style={styles.liveText}>15s</Text>
             </View>
           </View>
         </Animated.View>
 
-        <Animated.View entering={FadeInDown.delay(200).springify()}>
+        <Animated.View entering={FadeInDown.delay(80).duration(400)}>
           <GradientCard style={styles.heroCard}>
             <View style={styles.heroTop}>
               <View style={styles.heroIconWrap}>
-                <Feather name="zap" size={22} color={Colors.palette.gold} />
+                <Feather name="zap" size={20} color={Colors.palette.gold} />
               </View>
-              <View style={styles.refreshBadge}>
-                <Feather name="refresh-cw" size={12} color={Colors.palette.gray400} />
-                <Text style={styles.refreshText}>15s</Text>
+              <View style={[styles.levelBadge, { backgroundColor: gasLevel.color + "18" }]}>
+                <View style={[styles.levelDot, { backgroundColor: gasLevel.color }]} />
+                <Text style={[styles.levelText, { color: gasLevel.color }]}>{gasLevel.label}</Text>
               </View>
             </View>
 
             {statusQuery.isLoading ? (
-              <ActivityIndicator color={Colors.palette.gold} size="large" style={{ marginVertical: 20 }} />
+              <ActivityIndicator color={Colors.palette.gold} size="large" style={{ marginVertical: 28 }} />
             ) : (
               <>
-                <Text style={styles.heroGasValue}>
-                  {formatGwei(gasPriceGwei)}
-                </Text>
-                <Text style={styles.heroGasUnit}>Gwei</Text>
+                <View style={styles.gasCenterRow}>
+                  <Text style={styles.heroGasValue}>{formatGwei(gasPriceGwei)}</Text>
+                  <Text style={styles.heroGasUnit}>Gwei</Text>
+                </View>
                 <View style={styles.heroDivider} />
                 <View style={styles.heroFooter}>
                   <View style={styles.heroFooterItem}>
-                    <Feather name="globe" size={14} color={Colors.palette.gray400} />
-                    <Text style={styles.heroFooterText}>BSC Network</Text>
+                    <Feather name="box" size={13} color={Colors.dark.textSub} />
+                    <Text style={styles.heroFooterText}>Block #{status?.blockNumber?.toLocaleString() ?? "—"}</Text>
                   </View>
                   <View style={styles.heroFooterItem}>
-                    <View style={[styles.statusDot, { backgroundColor: status?.rpcConnected ? Colors.palette.green : Colors.palette.red }]} />
-                    <Text style={styles.heroFooterText}>
-                      {status?.rpcConnected ? "Connected" : "Disconnected"}
-                    </Text>
+                    <View style={[styles.rpcDot, { backgroundColor: status?.rpcConnected ? Colors.palette.green : Colors.palette.red }]} />
+                    <Text style={styles.heroFooterText}>{status?.rpcConnected ? "Connected" : "Offline"}</Text>
                   </View>
                 </View>
               </>
@@ -201,61 +213,59 @@ export default function GasScreen() {
           </GradientCard>
         </Animated.View>
 
-        <Animated.View entering={FadeInDown.delay(300).springify()}>
-          <View style={styles.sectionCard}>
-            <View style={styles.sectionHeader}>
-              <Feather name="bar-chart-2" size={18} color={Colors.palette.navy} />
-              <Text style={styles.sectionTitle}>Gas History</Text>
-              <Text style={styles.sectionSubtitle}>Last {blocks.length} blocks</Text>
+        <Animated.View entering={FadeInDown.delay(160).duration(400)}>
+          <View style={styles.card}>
+            <View style={styles.cardHeader}>
+              <Feather name="bar-chart-2" size={16} color={Colors.dark.textSub} />
+              <Text style={styles.cardTitle}>Gas History</Text>
+              <Text style={styles.cardSubtitle}>Last {blocks.length} blocks</Text>
             </View>
 
             {historyQuery.isLoading ? (
-              <ActivityIndicator color={Colors.palette.gold} style={{ marginVertical: 30 }} />
+              <ActivityIndicator color={Colors.palette.gold} style={{ marginVertical: 28 }} />
             ) : blocks.length === 0 ? (
               <Text style={styles.emptyText}>No block data available</Text>
             ) : (
-              <View style={styles.chartArea}>
+              <>
                 <View style={styles.chartBars}>
                   {blocks.map((block, i) => (
                     <GasBar key={block.blockNumber} block={block} maxGas={maxGas} index={i} />
                   ))}
                 </View>
                 <View style={styles.chartLegend}>
-                  <View style={styles.legendItem}>
-                    <View style={[styles.legendDot, { backgroundColor: Colors.palette.green }]} />
-                    <Text style={styles.legendText}>&lt;3 Gwei</Text>
-                  </View>
-                  <View style={styles.legendItem}>
-                    <View style={[styles.legendDot, { backgroundColor: Colors.palette.gold }]} />
-                    <Text style={styles.legendText}>3-5 Gwei</Text>
-                  </View>
-                  <View style={styles.legendItem}>
-                    <View style={[styles.legendDot, { backgroundColor: Colors.palette.red }]} />
-                    <Text style={styles.legendText}>&gt;5 Gwei</Text>
-                  </View>
+                  {[
+                    { label: "<3", color: Colors.palette.green },
+                    { label: "3–5", color: Colors.palette.gold },
+                    { label: ">5", color: Colors.palette.red },
+                  ].map(item => (
+                    <View key={item.label} style={styles.legendItem}>
+                      <View style={[styles.legendDot, { backgroundColor: item.color }]} />
+                      <Text style={styles.legendText}>{item.label} Gwei</Text>
+                    </View>
+                  ))}
                 </View>
-              </View>
+              </>
             )}
           </View>
         </Animated.View>
 
-        <Animated.View entering={FadeInDown.delay(400).springify()}>
-          <View style={styles.sectionCard}>
-            <View style={styles.sectionHeader}>
-              <Feather name="dollar-sign" size={18} color={Colors.palette.navy} />
-              <Text style={styles.sectionTitle}>Operation Estimates</Text>
+        <Animated.View entering={FadeInDown.delay(240).duration(400)}>
+          <View style={styles.card}>
+            <View style={styles.cardHeader}>
+              <Feather name="dollar-sign" size={16} color={Colors.dark.textSub} />
+              <Text style={styles.cardTitle}>Cost Estimates</Text>
             </View>
             <Text style={styles.estimateNote}>
-              Based on current gas price · BNB @ ${bnbPrice > 0 ? bnbPrice.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "…"}
+              At {formatGwei(gasPriceGwei)} Gwei · {chain.symbol} @ ${nativePrice > 0 ? nativePrice.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "…"}
             </Text>
 
             {OPERATIONS.map((op, i) => {
-              const usd = estimateUsd(op.gas, gasPriceGwei, bnbPrice);
-              const bnbCost = (op.gas * gasPriceGwei * 1e-9).toFixed(6);
+              const usd = estimateUsd(op.gas, gasPriceGwei, nativePrice);
+              const nativeCost = (op.gas * gasPriceGwei * 1e-9).toFixed(6);
               return (
                 <View key={op.name} style={[styles.opRow, i < OPERATIONS.length - 1 && styles.opRowBorder]}>
                   <View style={styles.opIconWrap}>
-                    <Feather name={op.icon} size={18} color={Colors.palette.teal} />
+                    <Feather name={op.icon} size={16} color={Colors.palette.teal} />
                   </View>
                   <View style={styles.opInfo}>
                     <Text style={styles.opName}>{op.name}</Text>
@@ -263,7 +273,7 @@ export default function GasScreen() {
                   </View>
                   <View style={styles.opCost}>
                     <Text style={styles.opUsd}>{usd}</Text>
-                    <Text style={styles.opBnb}>{bnbCost} BNB</Text>
+                    <Text style={styles.opNative}>{nativeCost} {chain.symbol}</Text>
                   </View>
                 </View>
               );
@@ -271,336 +281,107 @@ export default function GasScreen() {
           </View>
         </Animated.View>
 
-        <Animated.View entering={FadeInDown.delay(500).springify()}>
-          <View style={styles.sectionCard}>
-            <View style={styles.sectionHeader}>
-              <Feather name="activity" size={18} color={Colors.palette.navy} />
-              <Text style={styles.sectionTitle}>Network Stats</Text>
-            </View>
-
-            <View style={styles.statsGrid}>
-              <View style={styles.statItem}>
-                <Text style={styles.statLabel}>Latest Block</Text>
-                <Text style={styles.statValue}>
-                  #{status?.blockNumber?.toLocaleString() ?? "—"}
-                </Text>
+        <Animated.View entering={FadeInDown.delay(320).duration(400)}>
+          <View style={styles.statsGrid}>
+            {[
+              { label: "Avg Gas (10 blocks)", value: `${formatGwei(avgGas)} Gwei` },
+              { label: "Chain ID", value: String(chainId) },
+              { label: "Network", value: chain.name },
+              { label: "Native Token", value: chain.symbol },
+            ].map(stat => (
+              <View key={stat.label} style={styles.statItem}>
+                <Text style={styles.statLabel}>{stat.label}</Text>
+                <Text style={styles.statValue}>{stat.value}</Text>
               </View>
-              <View style={styles.statItem}>
-                <Text style={styles.statLabel}>RPC Status</Text>
-                <View style={styles.statStatusRow}>
-                  <View style={[styles.statusDotSmall, { backgroundColor: status?.rpcConnected ? Colors.palette.green : Colors.palette.red }]} />
-                  <Text style={[styles.statValue, { color: status?.rpcConnected ? Colors.palette.green : Colors.palette.red }]}>
-                    {status?.rpcConnected ? "Online" : "Offline"}
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.statItem}>
-                <Text style={styles.statLabel}>Avg Gas Price</Text>
-                <Text style={styles.statValue}>{formatGwei(avgGas)} Gwei</Text>
-              </View>
-              <View style={styles.statItem}>
-                <Text style={styles.statLabel}>Chain ID</Text>
-                <Text style={styles.statValue}>{status?.chainId ?? "—"}</Text>
-              </View>
-            </View>
+            ))}
           </View>
         </Animated.View>
-
-        <View style={{ height: 40 }} />
       </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Colors.light.background,
+  screen: { flex: 1, backgroundColor: Colors.dark.bg },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 8, gap: 16 },
+  headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4 },
+  screenTitle: { fontFamily: "Inter_700Bold", fontSize: 28, color: Colors.dark.text, marginBottom: 6 },
+  chainTag: {
+    flexDirection: "row", alignItems: "center", gap: 5,
+    paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, borderWidth: 1,
+    alignSelf: "flex-start",
   },
-  scrollView: {
-    flex: 1,
+  chainDot: { width: 6, height: 6, borderRadius: 3 },
+  chainTagText: { fontFamily: "Inter_600SemiBold", fontSize: 11 },
+  liveChip: {
+    flexDirection: "row", alignItems: "center", gap: 5,
+    backgroundColor: Colors.palette.green + "12",
+    paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16,
+    borderWidth: 1, borderColor: Colors.palette.green + "25",
   },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 100,
-  },
-  headerRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 16,
-    marginTop: 8,
-  },
-  screenTitle: {
-    fontFamily: "Inter_700Bold",
-    fontSize: 28,
-    color: Colors.palette.gray900,
-  },
-  liveIndicator: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(34,197,94,0.1)",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 20,
-    gap: 6,
-  },
-  liveDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.palette.green,
-  },
-  liveText: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 12,
-    color: Colors.palette.green,
-  },
-  heroCard: {
-    marginBottom: 16,
-    paddingVertical: 24,
-    paddingHorizontal: 24,
-  },
-  heroTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 16,
-  },
+  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: Colors.palette.green },
+  liveText: { fontFamily: "Inter_600SemiBold", fontSize: 12, color: Colors.palette.green },
+  heroCard: { paddingVertical: 22, paddingHorizontal: 22 },
+  heroTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
   heroIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: "rgba(232,168,56,0.15)",
-    alignItems: "center",
-    justifyContent: "center",
+    width: 38, height: 38, borderRadius: 12,
+    backgroundColor: Colors.palette.gold + "18", alignItems: "center", justifyContent: "center",
   },
-  refreshBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "rgba(255,255,255,0.08)",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
+  levelBadge: {
+    flexDirection: "row", alignItems: "center", gap: 5,
+    paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12,
   },
-  refreshText: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 11,
-    color: Colors.palette.gray400,
+  levelDot: { width: 6, height: 6, borderRadius: 3 },
+  levelText: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
+  gasCenterRow: { flexDirection: "row", alignItems: "flex-end", gap: 8, justifyContent: "center", marginBottom: 8 },
+  heroGasValue: { fontFamily: "Inter_700Bold", fontSize: 56, color: Colors.palette.white, lineHeight: 64 },
+  heroGasUnit: { fontFamily: "Inter_600SemiBold", fontSize: 20, color: Colors.palette.gold, marginBottom: 8 },
+  heroDivider: { height: 1, backgroundColor: Colors.dark.divider, marginVertical: 14 },
+  heroFooter: { flexDirection: "row", justifyContent: "space-between" },
+  heroFooterItem: { flexDirection: "row", alignItems: "center", gap: 6 },
+  heroFooterText: { fontFamily: "Inter_400Regular", fontSize: 13, color: Colors.dark.textSub },
+  rpcDot: { width: 7, height: 7, borderRadius: 4 },
+  card: {
+    backgroundColor: Colors.dark.surface, borderRadius: 20, padding: 18,
+    borderWidth: 1, borderColor: Colors.dark.border,
   },
-  heroGasValue: {
-    fontFamily: "Inter_700Bold",
-    fontSize: 52,
-    color: Colors.palette.white,
-    textAlign: "center",
-  },
-  heroGasUnit: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 18,
-    color: Colors.palette.gold,
-    textAlign: "center",
-    marginTop: -4,
-    marginBottom: 16,
-  },
-  heroDivider: {
-    height: 1,
-    backgroundColor: "rgba(255,255,255,0.08)",
-    marginBottom: 14,
-  },
-  heroFooter: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  heroFooterItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  heroFooterText: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 13,
-    color: Colors.palette.gray400,
-  },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  sectionCard: {
-    backgroundColor: Colors.light.surface,
-    borderRadius: 20,
-    padding: 20,
-    marginBottom: 16,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  sectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 16,
-  },
-  sectionTitle: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 16,
-    color: Colors.palette.gray900,
-    flex: 1,
-  },
-  sectionSubtitle: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 12,
-    color: Colors.palette.gray400,
-  },
-  emptyText: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 14,
-    color: Colors.palette.gray400,
-    textAlign: "center",
-    paddingVertical: 20,
-  },
-  chartArea: {
-    marginTop: 4,
-  },
+  cardHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 14 },
+  cardTitle: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: Colors.dark.text, flex: 1 },
+  cardSubtitle: { fontFamily: "Inter_400Regular", fontSize: 12, color: Colors.dark.textMuted },
+  emptyText: { fontFamily: "Inter_400Regular", fontSize: 14, color: Colors.dark.textMuted, textAlign: "center", paddingVertical: 20 },
   chartBars: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    justifyContent: "space-between",
-    height: 160,
-    paddingTop: 20,
+    flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between",
+    height: 150, paddingTop: 16,
   },
-  barContainer: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 4,
-  },
-  barValue: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 9,
-    color: Colors.palette.gray500,
-  },
-  bar: {
-    width: "60%",
-    minWidth: 12,
-    borderRadius: 4,
-  },
-  barLabel: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 8,
-    color: Colors.palette.gray400,
-    marginTop: 2,
-  },
+  barContainer: { flex: 1, alignItems: "center", justifyContent: "flex-end", gap: 4 },
+  barValue: { fontFamily: "Inter_500Medium", fontSize: 8, color: Colors.dark.textMuted },
+  bar: { width: "60%", minWidth: 10, borderRadius: 4 },
+  barLabel: { fontFamily: "Inter_400Regular", fontSize: 8, color: Colors.dark.textMuted },
   chartLegend: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 16,
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: Colors.palette.gray100,
+    flexDirection: "row", justifyContent: "center", gap: 14,
+    marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: Colors.dark.divider,
   },
-  legendItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  legendText: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 11,
-    color: Colors.palette.gray500,
-  },
-  estimateNote: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 12,
-    color: Colors.palette.gray400,
-    marginBottom: 14,
-    marginTop: -8,
-  },
-  opRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 14,
-    gap: 12,
-  },
-  opRowBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.palette.gray100,
-  },
+  legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
+  legendDot: { width: 7, height: 7, borderRadius: 4 },
+  legendText: { fontFamily: "Inter_400Regular", fontSize: 11, color: Colors.dark.textSub },
+  estimateNote: { fontFamily: "Inter_400Regular", fontSize: 12, color: Colors.dark.textSub, marginBottom: 12, marginTop: -4 },
+  opRow: { flexDirection: "row", alignItems: "center", paddingVertical: 13, gap: 12 },
+  opRowBorder: { borderBottomWidth: 1, borderBottomColor: Colors.dark.divider },
   opIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: "rgba(45,212,191,0.1)",
-    alignItems: "center",
-    justifyContent: "center",
+    width: 36, height: 36, borderRadius: 10,
+    backgroundColor: Colors.palette.teal + "12", alignItems: "center", justifyContent: "center",
   },
-  opInfo: {
-    flex: 1,
-  },
-  opName: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 14,
-    color: Colors.palette.gray900,
-  },
-  opGas: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 12,
-    color: Colors.palette.gray400,
-    marginTop: 2,
-  },
-  opCost: {
-    alignItems: "flex-end",
-  },
-  opUsd: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 14,
-    color: Colors.palette.gray900,
-  },
-  opBnb: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 12,
-    color: Colors.palette.gray400,
-    marginTop: 2,
-  },
-  statsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-  },
+  opInfo: { flex: 1 },
+  opName: { fontFamily: "Inter_600SemiBold", fontSize: 14, color: Colors.dark.text },
+  opGas: { fontFamily: "Inter_400Regular", fontSize: 12, color: Colors.dark.textMuted, marginTop: 2 },
+  opCost: { alignItems: "flex-end" },
+  opUsd: { fontFamily: "Inter_600SemiBold", fontSize: 14, color: Colors.dark.text },
+  opNative: { fontFamily: "Inter_400Regular", fontSize: 11, color: Colors.dark.textSub, marginTop: 2 },
+  statsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   statItem: {
-    width: "47%",
-    backgroundColor: Colors.palette.gray100,
-    borderRadius: 12,
-    padding: 14,
+    width: "47.5%", backgroundColor: Colors.dark.surface,
+    borderRadius: 14, padding: 14, borderWidth: 1, borderColor: Colors.dark.border,
   },
-  statLabel: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 12,
-    color: Colors.palette.gray500,
-    marginBottom: 6,
-  },
-  statValue: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 15,
-    color: Colors.palette.gray900,
-  },
-  statStatusRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  statusDotSmall: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
+  statLabel: { fontFamily: "Inter_400Regular", fontSize: 11, color: Colors.dark.textMuted, marginBottom: 6 },
+  statValue: { fontFamily: "Inter_600SemiBold", fontSize: 14, color: Colors.dark.text },
 });
